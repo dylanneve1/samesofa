@@ -7,14 +7,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                Picker("Headphones", selection: $settings.soundOutput) {
-                    Text("Automatic").tag("automatic")
-                    Text("On").tag("headphones")
-                    Text("Off").tag("speakers")
-                }
-                .pickerStyle(.segmented)
-                .help("Automatic decides from the sound output in use")
-                Text("The film always plays untouched, at full quality. With speakers, SameSofa removes the film and your partner's voice from your microphone so they hear no echo; with headphones that isn't needed. Automatic looks at the sound output in use.")
+                Text("The film always plays untouched, at full quality, through speakers or headphones. SameSofa removes the film and your partner's voice from your microphone so they hear no echo; there is nothing to set.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Spatial audio", selection: $settings.systemSpatialAudio) {
                     Text("Off").tag(false)
@@ -22,7 +15,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .help("Takes effect with the next film")
-                Text("Off plays surround films as a plain, level-true downmix. System leaves Dolby Atmos and spatial audio to macOS; the film then can't be removed from your microphone, so use it with headphones. Takes effect with the next film.")
+                Text("Off plays surround films as a plain, level-true downmix. System leaves Dolby Atmos and spatial audio to macOS; the film then can't be removed from your microphone, so use it with headphones only. Takes effect with the next film.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Audio") }
 

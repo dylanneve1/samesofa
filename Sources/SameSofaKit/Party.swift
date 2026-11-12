@@ -21,17 +21,14 @@ public struct PartySettings {
     public var serverURL: URL
     public var ice: IceSettings
     public var audioMode: AudioMode
-    /// Cancel the film from the microphone: automatic (unless headphones), always, never.
-    public var echo: EchoSetting
     /// Leave spatial audio to the system instead of playing a plain downmix.
     public var systemSpatialAudio = false
     public var camera: CameraSource
 
-    public init(serverURL: URL, ice: IceSettings = IceSettings(), audioMode: AudioMode = .live, echo: EchoSetting = .automatic, camera: CameraSource = .camera) {
+    public init(serverURL: URL, ice: IceSettings = IceSettings(), audioMode: AudioMode = .live, camera: CameraSource = .camera) {
         self.serverURL = serverURL
         self.ice = ice
         self.audioMode = audioMode
-        self.echo = echo
         self.camera = camera
     }
 }
@@ -247,7 +244,6 @@ public final class Party: ObservableObject {
         self.role = role
         self.settings = settings
         hub = AudioHub(mode: settings.audioMode)
-        hub.echoSetting = settings.echo
         playback = PlaybackController(role: role, hub: hub)
         hub.onRouteChange = { [weak self] in
             self?.playback.soundOutputChanged()

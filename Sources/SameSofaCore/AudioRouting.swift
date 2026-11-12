@@ -1,9 +1,10 @@
 import Foundation
 
-// Decisions about the sound path that need no audio hardware: is the output
-// a pair of headphones, should the film be cancelled from the microphone,
-// how a surround track folds down to the two-channel echo reference, and how
-// the reference is kept in step with what the speakers are playing.
+// Decisions about the sound path that need no audio hardware: what the
+// output is (shown in the ⓘ panel only: the sound path is the same for
+// speakers and headphones), how a surround track folds down to the
+// two-channel echo reference, and how the reference is kept in step with
+// what the output is playing.
 
 /// What the film's sound comes out of.
 public enum OutputKind: String, Sendable {
@@ -55,25 +56,6 @@ public struct OutputRoute: Equatable, Sendable {
             return hasInput ? .headphones : .speakers
         default:
             return saysHeadphones ? .headphones : .speakers
-        }
-    }
-}
-
-/// The "Sound output" setting.
-public enum EchoSetting: String, CaseIterable, Sendable {
-    /// Cancel the film from the microphone unless headphones are detected.
-    case automatic
-    /// Always cancel (the output is loudspeakers, whatever it is called).
-    case speakers
-    /// Never cancel the film (headphones).
-    case headphones
-
-    /// Should the film's sound be removed from the microphone?
-    public func cancelsFilmEcho(on route: OutputRoute) -> Bool {
-        switch self {
-        case .automatic: return route.kind == .speakers
-        case .speakers: return true
-        case .headphones: return false
         }
     }
 }

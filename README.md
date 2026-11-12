@@ -24,10 +24,10 @@ sync, with the call in a little floating bubble over the film.
 - **The film at full quality.** Its sound goes straight from the player to the
   Mac's sound output, bit for bit as decoded; nothing of the call touches it.
   Surround tracks are folded down by macOS with the standard coefficients.
-- **No echo** of the film through the other person's microphone: with
-  speakers, SameSofa removes the film and your partner's voice from your
-  microphone itself (WebRTC's AEC3, details below); with headphones, detected
-  automatically, that isn't needed. Separate film and voice volume sliders.
+- **No echo** of the film through the other person's microphone: SameSofa
+  removes the film and your partner's voice from your microphone itself
+  (WebRTC's AEC3, details below). Speakers and headphones work the same way;
+  there is nothing to set. Separate film and voice volume sliders.
 - **Damaged files repaired.** Films whose video timing information is missing
   (frames would jump back and forth) are fixed on the host before sharing,
   without re-encoding.
@@ -165,9 +165,8 @@ picture.)*
 - Either of you can press **Play together**, pause, or skip. Move the mouse to
   bring the controls back. Double-click the film (or press **F**) for full
   screen. **Space** plays/pauses, **←/→** skip 10 seconds, **M** mutes you.
-- Speakers and headphones both work and both play the film untouched.
-  *Settings → Audio → Headphones* is on **Automatic**; set it by hand if
-  SameSofa guesses your sound output wrong. The **ⓘ** button in the controls
+- Speakers and headphones both work, both play the film untouched, and there
+  is no setting to choose between them. The **ⓘ** button in the controls
   shows what is being played and how.
 
 ---
@@ -436,10 +435,10 @@ everything the speakers play:
   to stereo and lined up with the film's clock, so that the reference is what
   the speakers are playing at that moment, through pauses, seeks and sync
   nudges. AEC3 finds the remaining delay (speaker and room) itself.
-- With **headphones** (built-in jack, AirPods and other Bluetooth headphones,
-  USB headsets: recognised from the sound output's type) the microphone does
-  not hear the film, the film is left out of the reference and no tap is
-  attached at all. *Settings → Audio → Headphones* overrides the detection.
+- **One sound path** for speakers and headphones: the film is always in the
+  reference. With headphones the microphone hears none of it, the canceller
+  finds nothing to remove and leaves your voice alone (simulated: 0.25 dB,
+  see Tests). SameSofa does not have to guess what the sound output is.
 - If AirPods are both output and microphone, macOS switches them to telephone
   quality; SameSofa then records from the Mac's built-in microphone instead,
   so the film keeps its full quality.
@@ -452,7 +451,8 @@ Limits, honestly:
   microphone. Expect it to behave like a browser video call that has music
   playing on the same computer.
 - Loud film sound through laptop speakers while you talk is the hardest case:
-  the canceller then also takes a little off your voice. Headphones avoid it.
+  the canceller then also takes a little off your voice. Headphones avoid it
+  (the microphone then hears no film).
 - A film's echo that the canceller cannot model (very reverberant rooms,
   speakers far from the microphone, a Bluetooth speaker with a long delay)
   comes through faintly.
@@ -629,7 +629,7 @@ pretends its clock is 1234.567 s off), play/pause/seek from both sides, recovery
 from a forced drift (0.2 s closed by a speed change of at most 1 %, 0.7 s and
 4 s by seeking), drift under 0.25 s for the soak period, that the host never
 changes speed, that each film's sound is set up exactly once, that muting,
-the headphones setting, the volume and a change of sound devices leave the
+the volume and a change of sound devices leave the
 film untouched (same speed, no break in its sound, no shift against the
 timeline), the received file being byte-identical (SHA-256), and
 leaving/rejoining. `--live-audio 1` runs the host with the real call audio
@@ -726,8 +726,8 @@ much of the talker survives):
 ```
 
 `.build/debug/samesofa-itest --audio-check 1` starts the real call audio
-engine at zero volume and reports whether it runs on that Mac, the sound
-output it found and whether it counts as headphones.
+engine at zero volume and reports whether it runs on that Mac and the sound
+output it found.
 
 ### Layout
 
@@ -750,8 +750,8 @@ scripts/                  build.sh, fetch-webrtc.sh, build-apm.sh, build-ffmpeg.
   have not been exercised end to end. The throttled test simulates a slow
   uplink; real networks will add jitter.
 - Echo cancellation with real speakers and microphones is untested (simulated
-  only, see above), as are headphone detection on real devices and the switch
-  to the built-in microphone with Bluetooth headphones.
+  only, see above), as is the switch to the built-in microphone with Bluetooth
+  headphones.
 - Frame-rate matching is a request to the display: on variable-refresh displays
   (ProMotion, adaptive sync) macOS can follow it, on a display fixed at 60 Hz a
   24 fps film still alternates between two and three refreshes per frame. The

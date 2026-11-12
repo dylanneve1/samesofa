@@ -14,6 +14,9 @@ import Foundation
 // Reported: how much of the film is removed while nobody talks (ERLE), and
 // whether the talker survives while the film is playing (double talk),
 // compared with the same microphone clean-up in a room without film echo.
+// Headphones: the film is in the reference all the same (the app has one
+// sound path), but the microphone hears none of it. Reported: what that does
+// to the talker, compared with a canceller that is told nothing about the film.
 // A real room, real speakers and a real microphone are not simulated.
 
 enum EchoSim {
@@ -96,6 +99,7 @@ enum EchoSim {
             Scenario(name: "mono reference (for comparison, not judged)", stereoReference: false, judged: false),
         ]
         var worstSingle = Double.infinity, worstTalker = Double.infinity
+        var headphonesLevel = 0.0, headphonesCorrelation = 0.0
         for scenario in scenarios {
             var left = Array(film.channels[0][0..<n]), right = Array(film.channels[1][0..<n])
             if scenario.distortion {
@@ -115,13 +119,18 @@ enum EchoSim {
             let refLeft = Array(film.channels[0][0..<n]), refRight = Array(film.channels[1][0..<n])
             let refMono = zip(refLeft, refRight).map { ($0 + $1) * 0.5 }
             var delayMs: Int32 = 0
-            func process(_ input: [Float]) -> [Float] {
+            let silence = [Float](repeating: 0, count: 480)
+            func process(_ input: [Float], filmInReference: Bool = true) -> [Float] {
                 guard let canceller = SSEchoCancellerCreate(scenario.stereoReference ? 1 : 0, 1, 0) else { print("cannot create canceller"); exit(1) }
                 var out = input
                 out.withUnsafeMutableBufferPointer { output in
                     for block in 0..<(n / 480) {
                         let at = block * 480
-                        if scenario.stereoReference {
+                        if !filmInReference {
+                            silence.withUnsafeBufferPointer { z in
+                                _ = SSEchoCancellerAnalyzeRender(canceller, z.baseAddress!, scenario.stereoReference ? z.baseAddress! : nil)
+                            }
+                        } else if scenario.stereoReference {
                             refLeft.withUnsafeBufferPointer { l in refRight.withUnsafeBufferPointer { r in
                                 _ = SSEchoCancellerAnalyzeRender(canceller, l.baseAddress! + at, r.baseAddress! + at)
                             } }
@@ -159,6 +168,17 @@ enum EchoSim {
                          scenario.name, singleERLE, early, delayMs))
             print(String(format: "   double talk (film %+.1f dB relative to talker at the microphone): talker comes out at %+.1f dB and correlates %.2f with what the same clean-up gives in a room with no film echo",
                          echoToTalker, talkerLevel, bestCorrelation))
+            if scenario.name == scenarios[0].name {
+                // Headphones: `ideal` is exactly that case (film in the reference, none of it
+                // at the microphone). Compare with a canceller that never hears of the film.
+                let untold = process(quietRoom, filmInReference: false)
+                var d = 0.0, x2 = 0.0, y2 = 0.0
+                for i in double { let x = Double(untold[i]), y = Double(ideal[i]); d += x * y; x2 += x * x; y2 += y * y }
+                headphonesCorrelation = d / max((x2 * y2).squareRoot(), 1e-12)
+                headphonesLevel = 10 * log10(max(power(ideal[double]), 1e-12) / max(power(untold[double]), 1e-12))
+                print(String(format: "headphones (film in the reference, none at the microphone)\n   talker comes out at %+.2f dB and correlates %.3f with a canceller that is told nothing about the film",
+                             headphonesLevel, headphonesCorrelation))
+            }
             if scenario.judged {
                 worstSingle = min(worstSingle, singleERLE)
                 worstTalker = min(worstTalker, bestCorrelation)
@@ -170,9 +190,9 @@ enum EchoSim {
                 }
             }
         }
-        let ok = worstSingle >= 25 && worstTalker >= 0.8
-        print(String(format: "RESULT %@: worst film-only reduction %.1f dB, worst talker correlation %.2f (judged scenarios)",
-                     ok ? "PASS" : "FAIL", worstSingle, worstTalker))
+        let ok = worstSingle >= 25 && worstTalker >= 0.8 && abs(headphonesLevel) <= 1 && headphonesCorrelation >= 0.95
+        print(String(format: "RESULT %@: worst film-only reduction %.1f dB, worst talker correlation %.2f (judged scenarios); headphones talker %+.2f dB, correlation %.3f",
+                     ok ? "PASS" : "FAIL", worstSingle, worstTalker, headphonesLevel, headphonesCorrelation))
         exit(ok ? 0 : 1)
     }
 }

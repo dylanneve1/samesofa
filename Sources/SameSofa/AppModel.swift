@@ -30,8 +30,6 @@ final class AppSettings: ObservableObject {
     @Published var turnURL: String { didSet { defaults.set(turnURL, forKey: "turnURL") } }
     @Published var turnUsername: String { didSet { defaults.set(turnUsername, forKey: "turnUsername") } }
     @Published var turnCredential: String { didSet { defaults.set(turnCredential, forKey: "turnCredential") } }
-    /// "automatic", "headphones" (on) or "speakers" (off): see EchoSetting.
-    @Published var soundOutput: String { didSet { defaults.set(soundOutput, forKey: "soundOutput") } }
     /// Leave spatial audio (Dolby Atmos, AirPods) to the system instead of a plain downmix.
     @Published var systemSpatialAudio: Bool { didSet { defaults.set(systemSpatialAudio, forKey: "systemSpatialAudio") } }
     /// Ask variable-refresh displays to follow the film's frame rate.
@@ -42,15 +40,12 @@ final class AppSettings: ObservableObject {
     /// How much disk space films kept for resuming may take, in GB (0: keep nothing).
     @Published var keepFilmsGB: Double { didSet { defaults.set(keepFilmsGB, forKey: "keepFilmsGB") } }
 
-    var echoSetting: EchoSetting { EchoSetting(rawValue: soundOutput) ?? .automatic }
-
     init() {
         serverURL = defaults.string(forKey: "serverURL") ?? AppSettings.builtInServer
         stunURLs = defaults.string(forKey: "stunURLs") ?? IceSettings.defaultSTUN.joined(separator: ", ")
         turnURL = defaults.string(forKey: "turnURL") ?? ""
         turnUsername = defaults.string(forKey: "turnUsername") ?? ""
         turnCredential = defaults.string(forKey: "turnCredential") ?? ""
-        soundOutput = defaults.string(forKey: "soundOutput") ?? EchoSetting.automatic.rawValue
         systemSpatialAudio = defaults.bool(forKey: "systemSpatialAudio")
         matchFrameRate = defaults.object(forKey: "matchFrameRate") as? Bool ?? true
         displayMatch = defaults.string(forKey: "displayMatch") ?? "automatic"
@@ -184,11 +179,7 @@ final class AppModel: ObservableObject {
     private var sweepTimer: Timer?
 
     private func observeSettings() {
-        // The headphones setting applies straight away, also in the middle of a film.
-        settings.$soundOutput.sink { [weak self] value in
-            self?.party?.hub.echoSetting = EchoSetting(rawValue: value) ?? .automatic
-        }.store(in: &cancellables)
-        // So does the limit for kept films.
+        // The limit for kept films applies straight away.
         settings.$keepFilmsGB.sink { value in
             FilmCache.shared.capacity = Int64(max(0, value) * Double(1 << 30))
             DispatchQueue.global(qos: .utility).async { FilmCache.shared.sweep() }
@@ -232,7 +223,7 @@ final class AppModel: ObservableObject {
         }
         let synthetic = options.synthetic
         var party = PartySettings(serverURL: url, ice: settings.ice,
-                             audioMode: synthetic ? .synthetic : .live, echo: settings.echoSetting,
+                             audioMode: synthetic ? .synthetic : .live,
                              camera: synthetic ? .synthetic(label: options.label, hue: options.joinCode == nil ? 0.62 : 0.05) : .camera)
         party.systemSpatialAudio = settings.systemSpatialAudio
         return party

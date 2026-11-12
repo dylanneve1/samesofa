@@ -21,15 +21,6 @@ final class AudioRoutingTests: XCTestCase {
         XCTAssertEqual(kind("Living Room", .airPlay), .speakers)
     }
 
-    func testEchoSetting() {
-        let speakers = OutputRoute(name: "MacBook Pro Speakers", transport: .builtIn, dataSource: "ispk")
-        let headphones = OutputRoute(name: "AirPods", transport: .bluetooth)
-        XCTAssertTrue(EchoSetting.automatic.cancelsFilmEcho(on: speakers))
-        XCTAssertFalse(EchoSetting.automatic.cancelsFilmEcho(on: headphones))
-        XCTAssertTrue(EchoSetting.speakers.cancelsFilmEcho(on: headphones), "manual override")
-        XCTAssertFalse(EchoSetting.headphones.cancelsFilmEcho(on: speakers), "manual override")
-    }
-
     func testStereoFoldDown() {
         // AAC 5.1 arrives as C L R Ls Rs LFE.
         let gains = Downmix.stereoGains(for: [.centre, .left, .right, .leftSurround, .rightSurround, .lfe])

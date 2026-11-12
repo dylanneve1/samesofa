@@ -805,7 +805,7 @@ struct QualityView: View {
             row("Film sound path", playback.systemSpatialAudio ? "Straight to the sound output, with the system's spatial audio" : "Straight to the sound output, no processing",
                 "The film is never routed through the call or the microphone clean-up.")
             if hub.mode == .live {
-                row("Output", "\(hub.outputRoute.name) (\(hub.outputRoute.kind == .headphones ? "headphones" : "speakers"))", "")
+                row("Output", hub.outputRoute.name, "")
                 if party.phase == .together, let trouble = Self.microphoneTrouble(hub) {
                     row("Microphone", trouble.0, trouble.1)
                 } else {
@@ -815,7 +815,7 @@ struct QualityView: View {
                             : "Echo cancellation removes your partner's voice",
                         party.phase == .together && party.micOn && !hub.cancelsFilmEcho
                             ? (playback.systemSpatialAudio ? "With the system's spatial audio the film can't be removed from the microphone: use headphones."
-                               : "Headphones: the microphone doesn't hear the film.") : "")
+                               : "No film is playing.") : "")
                 }
             }
             row("Display", display.0, display.1)

@@ -526,9 +526,6 @@ do {
     let hostRateChanges = host.playback.rateChangeCount, gaps = hostAudio.snapshot.discontinuities, restarts = host.hub.engineRestarts
     host.micOn = false; spin(0.4); host.micOn = true
     guest.micOn = false; spin(0.4); guest.micOn = true
-    host.hub.echoSetting = .headphones; spin(0.4)
-    host.hub.echoSetting = .speakers; spin(0.4)
-    host.hub.echoSetting = .automatic
     if !liveAudio { host.filmVolume = 0.4; spin(0.3); host.filmVolume = 1 }
     host.hub.simulateDeviceChange(); spin(0.5)
     host.hub.stop(); spin(0.3); host.hub.start(); spin(1.5)

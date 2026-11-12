@@ -149,11 +149,9 @@ public final class PlaybackController: ObservableObject {
                     // A plain stereo or multichannel signal, folded down by the
                     // system when the output has fewer channels.
                     item.allowedAudioSpatializationFormats = []
-                    // With speakers, listen in (a copy only: the sound itself is
-                    // not touched) so the film can be removed from the
-                    // microphone during a call. With headphones nothing is
-                    // attached; should the output change to speakers later,
-                    // `soundOutputChanged` attaches it then.
+                    // Listen in (a copy only: the sound itself is not touched)
+                    // so the film can be removed from the microphone during a
+                    // call, with speakers and headphones alike.
                     self.listening = audioTracks.first.map { track in
                         { [hub = self.hub, monitor = self.filmAudioMonitor] in FilmAudioTap.audioMix(for: track, roles: channelRoles, hub: hub, monitor: monitor) }
                     }
@@ -184,9 +182,8 @@ public final class PlaybackController: ObservableObject {
         }
     }
 
-    /// The sound output or the headphones setting changed. If the film now
-    /// has to be removed from the microphone and nothing listens to it yet,
-    /// start listening (once; it is never removed again for this film).
+    /// The sound output changed. If nothing listens to the film yet, start
+    /// listening (once; it is never removed again for this film).
     public func soundOutputChanged() {
         guard hub.wantsFilmReference, let item = player.currentItem, item.audioMix == nil, let mix = listening?() else { return }
         listening = nil

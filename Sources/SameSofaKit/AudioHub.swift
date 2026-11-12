@@ -179,8 +179,9 @@ public struct AudioDiagnostics: Sendable {
 /// (AEC3). WebRTC inside the call only knows the voice it plays, so SameSofa
 /// runs its own canceller instance and tells it everything the speakers
 /// play: the voice, and a copy of the film's sound taken from the player
-/// (FilmAudioTap) and lined up with the player's clock. With headphones the
-/// film is left out of the reference.
+/// (FilmAudioTap) and lined up with the player's clock. That is the same with
+/// speakers and with headphones: with headphones the microphone hears none
+/// of it and the canceller finds nothing to remove.
 ///
 /// Threads. The engine is built, watched and torn down on the main thread.
 /// Two audio threads call in: the output's (`renderVoice`) and the
@@ -292,17 +293,14 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         get { muted.value }
         set { muted.value = newValue }
     }
-    /// "Automatic" follows the output device; the other two override it.
-    public var echoSetting: EchoSetting = .automatic { didSet { updateRoute() } }
     /// The sound output in use (checked every second while live).
     public private(set) var outputRoute = OutputRoute.unknown
     /// Called on the main thread when `outputRoute`, `cancelsFilmEcho` or `microphoneState` changes.
     public var onRouteChange: (() -> Void)?
     /// Is the film's sound being removed from the microphone?
     public var cancelsFilmEcho: Bool { mode == .live && cancelFilm.value && filmClockLock.withLock { filmTimebase != nil } }
-    /// Should the player let the hub listen to the film? Only when the film
-    /// has to be removed from the microphone (speakers); with headphones the
-    /// player's sound path has nothing of ours in it at all.
+    /// Should the player let the hub listen to the film? Always, whatever the
+    /// sound output is (a copy only: the film's sound is not touched).
     public var wantsFilmReference: Bool { mode == .synthetic || cancelFilm.value }
     /// A call is running and the microphone is being cleaned.
     public var microphoneActive: Bool { mode == .live && recording.value && sinkNode != nil && engine?.isRunning == true }
@@ -368,10 +366,8 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     private func updateRoute() {
         guard mode == .live else { return }
         let route = OutputDevice.currentRoute()
-        let cancel = echoSetting.cancelsFilmEcho(on: route)
-        guard route != outputRoute || cancel != cancelFilm.value else { return }
+        guard route != outputRoute else { return }
         outputRoute = route
-        cancelFilm.value = cancel
         onRouteChange?()
     }
 
