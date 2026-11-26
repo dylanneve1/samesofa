@@ -154,9 +154,27 @@ final class AppModel: ObservableObject {
         case party
     }
 
-    @Published var screen: Screen = .welcome
+    @Published var screen: Screen = .welcome {
+        didSet { updateStayAwake() }
+    }
     @Published var party: Party?
     @Published var notice: String?
+
+    // While a room is open, keep the Mac (and its display) from idle-sleeping, so
+    // the call and the film transfer carry on untouched. This uses the idle
+    // assertion only, so closing the lid still sleeps the Mac as usual.
+    private var stayAwakeToken: NSObjectProtocol?
+    private func updateStayAwake() {
+        let shouldStayAwake = screen == .party
+        if shouldStayAwake, stayAwakeToken == nil {
+            stayAwakeToken = ProcessInfo.processInfo.beginActivity(
+                options: [.idleDisplaySleepDisabled, .userInitiated],
+                reason: "SameSofa room open")
+        } else if !shouldStayAwake, let token = stayAwakeToken {
+            ProcessInfo.processInfo.endActivity(token)
+            stayAwakeToken = nil
+        }
+    }
     let settings = AppSettings()
     private var cancellables: Set<AnyCancellable> = []
     private let options = LaunchOptions.shared
