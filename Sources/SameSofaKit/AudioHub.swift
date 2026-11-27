@@ -167,6 +167,10 @@ public struct AudioDiagnostics: Sendable {
     public var microphoneFeedsOnlyTheCanceller: Bool?
     /// Apple's voice processing is off on both ends of the engine.
     public var voiceProcessingOff = true
+    /// How much echo the canceller removes (dB, AEC3's ERLE), or nil before it has a figure.
+    public var echoReductionDb: Double?
+    /// The canceller's estimate of the delay from the reference to the microphone (ms).
+    public var echoDelayMs: Int?
 }
 
 /// The call's audio, and WebRTC's audio device.
@@ -235,6 +239,11 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     private let trimMilliseconds = AtomicInt()
     private let renderCount = AtomicInt()
     private let captureCount = AtomicInt()
+    /// AEC3's figures, read on the microphone thread every 5 s: ERLE in tenths of a dB, delay in ms (-1: none yet).
+    private let erleTenths = AtomicInt(-1)
+    private let echoDelay = AtomicInt(-1)
+    private var blocksSinceStats = 0
+    private var lastEchoLog = 0.0
     /// Counts films: a new one starts its reference without any trim.
     private let filmEpoch = AtomicInt()
 
@@ -475,11 +484,26 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     /// settles late, a start that failed).
     private func supervise() {
         updateRoute()
+        logEchoFigures()
         guard mode == .live, supervisionForTesting, wanted else { return }
         guard let engine, engine.isRunning else { start(); return }
         if let builtFor, builtFor != AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting) {
             engineConfigurationChanged()
         }
+    }
+
+    /// Every 10 s while the other person's voice is playing: what the canceller is doing with it
+    /// (Console, process SameSofa). No device names, nothing of what is said.
+    private func logEchoFigures() {
+        guard mode == .live, microphoneActive, voicePeak.value > 0.01 else { return }
+        let now = HostClock.now
+        guard now - lastEchoLog >= 10 else { return }
+        lastEchoLog = now
+        let erle = erleTenths.value, delay = echoDelay.value
+        NSLog("SameSofa: echo canceller: reduction %@, delay %@; voice out peak %.3f, film reference %@, output %@",
+              erle >= 0 ? String(format: "%.1f dB", Double(erle) / 10) : "none yet",
+              delay >= 0 ? "\(delay) ms" : "not found",
+              voicePeak.value, cancelsFilmEcho ? "on" : "off", outputRoute.transport.rawValue)
     }
 
     private func teardownEngine() {
@@ -494,6 +518,8 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         }
         engine?.stop()
         engine = nil
+        erleTenths.value = -1
+        echoDelay.value = -1
         voiceNode = nil
         sinkNode = nil
         builtFor = nil
@@ -502,6 +528,7 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         captureGate.withLockUnchecked {
             oldCanceller = canceller
             canceller = nil
+            blocksSinceStats = 0
             captureConverter = nil
             captureQueued = 0
             voiceCursor.reset()
@@ -604,6 +631,8 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         result.renderCallbacks = renderCount.value
         result.captureCallbacks = captureCount.value
         result.capturedPeak = capturePeak.value
+        if erleTenths.value >= 0 { result.echoReductionDb = Double(erleTenths.value) / 10 }
+        if echoDelay.value >= 0 { result.echoDelayMs = echoDelay.value }
         capturePeak.value = 0
         guard let engine else { return result }
         result.voiceProcessingOff = !engine.outputNode.isVoiceProcessingEnabled
@@ -785,6 +814,15 @@ public final class AudioHub: NSObject, RTCAudioDevice {
             mixReference(at: time, left: referenceLeft, right: referenceRight)
             SSEchoCancellerAnalyzeRender(canceller, referenceLeft, referenceRight)
             SSEchoCancellerProcessCapture(canceller, block)
+            blocksSinceStats += 1
+            if blocksSinceStats >= 500 {
+                blocksSinceStats = 0
+                var erle = -1.0
+                var delay: Int32 = -1
+                SSEchoCancellerGetStats(canceller, &erle, &delay)
+                erleTenths.value = erle >= 0 ? Int((erle * 10).rounded()) : -1
+                echoDelay.value = Int(delay)
+            }
         }
         guard let deliverBlock else { return }
         if muted.value {
