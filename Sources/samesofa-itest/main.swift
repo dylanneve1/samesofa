@@ -179,8 +179,13 @@ func runControlLatency() {
         check("control latency p95 < 250 ms (\(label))", p95 < 250, String(format: "p50 %.0f p95 %.0f", p50, p95))
         return out
     }
+    let filmBytes = Double((try? FileManager.default.attributesOfItem(atPath: args["film"] ?? "")[.size] as? NSNumber)??.int64Value ?? 0)
+    let startFraction = guest.transferFraction, started = Date()
     _ = measure("host->guest", from: host, to: guest)
     _ = measure("guest->host", from: guest, to: host)
+    let seconds = Date().timeIntervalSince(started)
+    log(String(format: "transfer during the latency test: %.1f MB/s (%.0f%% -> %.0f%% of %.0f MB in %.1f s)",
+               (guest.transferFraction - startFraction) * filmBytes / seconds / 1e6, startFraction * 100, guest.transferFraction * 100, filmBytes / 1e6, seconds))
     guest.leave()
     host.leave()
     finish()

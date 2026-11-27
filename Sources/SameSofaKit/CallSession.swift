@@ -88,6 +88,12 @@ public final class CallSession: NSObject, RTCPeerConnectionDelegate {
 
         let config = RTCConfiguration()
         config.iceServers = ice.rtcServers
+        // Tests only: SAMESOFA_TEST_RELAY="turn:host:port|user|password" sends everything
+        // through that relay, to measure over a real network path with a real round trip.
+        if let relay = ProcessInfo.processInfo.environment["SAMESOFA_TEST_RELAY"]?.split(separator: "|").map(String.init), relay.count == 3 {
+            config.iceServers.append(RTCIceServer(urlStrings: [relay[0]], username: relay[1], credential: relay[2]))
+            config.iceTransportPolicy = .relay
+        }
         config.sdpSemantics = .unifiedPlan
         config.continualGatheringPolicy = .gatherContinually
         config.bundlePolicy = .maxBundle

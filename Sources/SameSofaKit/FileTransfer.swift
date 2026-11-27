@@ -17,7 +17,7 @@ final class FileSender: NSObject, RTCDataChannelDelegate {
     /// Small on purpose: SCTP sends in arrival order, so whatever film is queued
     /// here is the added latency of a play/pause/seek on the control channel
     /// (256 KiB is about 50 ms at 40 Mbit/s).
-    private let highWater: UInt64 = 256 * 1024
+    private let highWater: UInt64 = ProcessInfo.processInfo.environment["SAMESOFA_HIGH_WATER"].flatMap(UInt64.init) ?? 256 * 1024
     private(set) var bytesSent: Int64 = 0
     /// Optional upload cap for testing slow connections (SAMESOFA_THROTTLE_BPS).
     private let throttleBytesPerSecond: Double?
