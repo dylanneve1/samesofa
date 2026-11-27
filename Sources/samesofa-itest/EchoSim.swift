@@ -190,9 +190,62 @@ enum EchoSim {
                 }
             }
         }
-        let ok = worstSingle >= 25 && worstTalker >= 0.8 && abs(headphonesLevel) <= 1 && headphonesCorrelation >= 0.95
+        // 1.3.0 with speakers taken for headphones: the film was left out of the
+        // reference, so the microphone sent it on, and the other person's voice
+        // switched it off and on. Reported, not judged (1.3.1 always cancels).
+        let (filmWhileTalking, filmInPauses) = filmGating(film: film.channels, voice: talk.channels[0], seconds: min(seconds, 40), filmInReference: false)
+        let (cancelledTalking, cancelledPauses) = filmGating(film: film.channels, voice: talk.channels[0], seconds: min(seconds, 40), filmInReference: true)
+        print(String(format: "film left out of the reference, their voice on and off: film sent at %.1f dBFS while they talk, %.1f dBFS in their pauses; with the film in the reference: %.1f and %.1f dBFS",
+                     filmWhileTalking, filmInPauses, cancelledTalking, cancelledPauses))
+        let ok = cancelledPauses <= filmInPauses - 20 && worstSingle >= 25 && worstTalker >= 0.8 && abs(headphonesLevel) <= 1 && headphonesCorrelation >= 0.95
         print(String(format: "RESULT %@: worst film-only reduction %.1f dB, worst talker correlation %.2f (judged scenarios); headphones talker %+.2f dB, correlation %.3f",
                      ok ? "PASS" : "FAIL", worstSingle, worstTalker, headphonesLevel, headphonesCorrelation))
         exit(ok ? 0 : 1)
+    }
+
+    /// The film through the room into the microphone at about -30 dBFS, and the
+    /// other person's voice through the speakers, 2 s on and 2 s off; nobody
+    /// talks here. Returns what is sent (dBFS) while they talk and in their
+    /// pauses (0.3-1.8 s after they stop), from 8 s on.
+    static func filmGating(film: [[Float]], voice: [Float], seconds: Double, filmInReference: Bool) -> (Double, Double) {
+        let n = Int(seconds) * 48_000 / 480 * 480
+        var far = [Float](repeating: 0, count: n)
+        var talking: [Range<Int>] = [], pauses: [Range<Int>] = []
+        var position = 0
+        for start in stride(from: 0, to: n - 4 * 48_000 + 1, by: 4 * 48_000) {
+            for i in start..<(start + 2 * 48_000) { far[i] = voice[position % voice.count]; position += 1 }
+            if start >= 8 * 48_000 {
+                talking.append((start + 14_400)..<(start + 96_000))
+                pauses.append((start + 96_000 + 14_400)..<(start + 96_000 + 86_400))
+            }
+        }
+        let farGain = Float(pow(10, -20.0 / 20) / max(power(far[0..<n]).squareRoot(), 1e-9))
+        far = far.map { $0 * farGain }
+        var voiceEcho = convolve(far, room(seed: 3, delay: 0.043, length: 0.25, gain: 0.35))
+        let voiceGain = Float(pow(10, -30.0 / 20) / max(power(voiceEcho[0..<n]).squareRoot(), 1e-9))
+        voiceEcho = voiceEcho.map { $0 * voiceGain }
+        let left = Array(film[0][0..<n]), right = Array(film[1][0..<n])
+        var filmEcho = zip(convolve(left, room(seed: 1, delay: 0.043, length: 0.12, gain: 0.5)),
+                           convolve(right, room(seed: 2, delay: 0.0434, length: 0.12, gain: 0.45))).map { $0 + $1 }
+        let filmGain = Float(pow(10, -30.0 / 20) / max(power(filmEcho[0..<n]).squareRoot(), 1e-9))
+        filmEcho = filmEcho.map { $0 * filmGain }
+        guard let canceller = SSEchoCancellerCreate(1, 1, 1) else { print("cannot create canceller"); exit(1) }
+        var noise = Generator(state: 11)
+        var mic = (0..<n).map { voiceEcho[$0] + filmEcho[$0] + noise.next() * 0.0005 }
+        // The reference as the app builds it: the voice, plus the film when it is cancelled.
+        let refLeft = (0..<n).map { far[$0] + (filmInReference ? left[$0] : 0) }
+        let refRight = (0..<n).map { far[$0] + (filmInReference ? right[$0] : 0) }
+        mic.withUnsafeMutableBufferPointer { m in refLeft.withUnsafeBufferPointer { l in refRight.withUnsafeBufferPointer { r in
+            for at in stride(from: 0, to: n, by: 480) {
+                _ = SSEchoCancellerAnalyzeRender(canceller, l.baseAddress! + at, r.baseAddress! + at)
+                _ = SSEchoCancellerProcessCapture(canceller, m.baseAddress! + at)
+            }
+        } } }
+        SSEchoCancellerDestroy(canceller)
+        func level(_ ranges: [Range<Int>]) -> Double {
+            let total = ranges.reduce(0.0) { $0 + power(mic[$1]) * Double($1.count) }
+            return 10 * log10(max(total / Double(max(ranges.reduce(0) { $0 + $1.count }, 1)), 1e-12))
+        }
+        return (level(talking), level(pauses))
     }
 }
