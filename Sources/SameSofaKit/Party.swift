@@ -26,6 +26,8 @@ public struct PartySettings {
     public var systemSpatialAudio = false
     /// Apple's voice processing on loudspeakers, or SameSofa's echo canceller only.
     public var echoCancellation = EchoCancellationMode.standard
+    /// Which microphone the call records from.
+    public var microphoneChoice = MicrophoneChoice.standard
     public var camera: CameraSource
     /// Camera effects applied to what this side sends (kept across reconnects; nil: none).
     public var videoEffects: VideoEffectsEngine?
@@ -255,6 +257,7 @@ public final class Party: ObservableObject {
         self.settings = settings
         hub = AudioHub(mode: settings.audioMode)
         hub.echoCancellation = settings.echoCancellation
+        hub.microphoneChoice = settings.microphoneChoice
         playback = PlaybackController(role: role, hub: hub)
         hub.onRouteChange = { [weak self] in
             self?.playback.soundOutputChanged()

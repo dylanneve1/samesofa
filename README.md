@@ -507,6 +507,14 @@ everything the speakers play:
   once without it, and the ⓘ panel says so; if it keeps restarting the engine
   it is switched off for the rest of the call. *Settings → Audio → Echo
   cancellation: SameSofa only* gives 1.4.0's behaviour.
+- **Which microphone (1.4.1).** *Settings → Audio → Microphone*: Automatic
+  (the standard) records from the built-in microphone when the default one is
+  a Bluetooth headset's (recording from the headset switches it to its
+  telephone mode: the film sounds poor and the microphone often doesn't work),
+  System default, or one particular microphone. The system's default input is
+  never changed. The engine's input is connected with the chosen device's own
+  format (its hardware side), never with what the node still shows from the
+  previous device.
 - **In the log.** Every 10 s while the partner's voice is playing, and each
   time the call's audio starts, a line with figures only (no device names,
   nothing of what is said) goes to the unified log, subsystem `app.samesofa`,

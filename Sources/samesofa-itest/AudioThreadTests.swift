@@ -412,6 +412,15 @@ enum AudioThreadTests {
         hub.echoCancellation = .appleVoiceProcessing
         spin(1)
         check("and back to normal", hub.diagnostics().engineRunning && hub.engineError == nil)
+        // The microphone choice, changed under a running film and call: the engine is rebuilt and runs.
+        let rebuildsBefore = hub.engineRestarts
+        for choice in [MicrophoneChoice.systemDefault, .device(uid: "a-microphone-that-is-not-here"), .automatic] {
+            hub.microphoneChoice = choice
+            spin(1)
+        }
+        check("microphone choice changed three times: the engine rebuilt each time and runs (\(hub.microphoneState))",
+              hub.diagnostics().engineRunning && hub.engineError == nil && hub.engineRestarts - rebuildsBefore == 3,
+              "\(hub.engineRestarts - rebuildsBefore) rebuilds")
         // The echo canceller's log line (unified log, subsystem app.samesofa, category echo), whatever the microphone.
         hub.logEchoFiguresForTesting()
         print("INFO wrote the echo canceller line to the unified log (log show --predicate 'subsystem == \"app.samesofa\"')")

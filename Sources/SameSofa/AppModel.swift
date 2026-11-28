@@ -36,6 +36,8 @@ final class AppSettings: ObservableObject {
     @Published var systemSpatialAudio: Bool { didSet { defaults.set(systemSpatialAudio, forKey: "systemSpatialAudio") } }
     /// Apple's voice processing on loudspeakers (standard), or SameSofa's echo canceller only.
     @Published var echoCancellation: EchoCancellationMode { didSet { defaults.set(echoCancellation.rawValue, forKey: "echoCancellation") } }
+    /// Which microphone a call records from: automatic (built-in rather than a Bluetooth headset's), the system's default, or a device.
+    @Published var microphoneChoice: MicrophoneChoice { didSet { defaults.set(microphoneChoice.stored, forKey: "microphone") } }
     /// Ask variable-refresh displays to follow the film's frame rate.
     @Published var matchFrameRate: Bool { didSet { defaults.set(matchFrameRate, forKey: "matchFrameRate") } }
     /// "automatic" or "off": in full screen, switch a fixed-rate display to a refresh rate that suits the film.
@@ -55,6 +57,7 @@ final class AppSettings: ObservableObject {
         turnCredential = defaults.string(forKey: "turnCredential") ?? ""
         systemSpatialAudio = defaults.bool(forKey: "systemSpatialAudio")
         echoCancellation = EchoCancellationMode(stored: defaults.string(forKey: "echoCancellation"))
+        microphoneChoice = MicrophoneChoice(stored: defaults.string(forKey: "microphone"))
         matchFrameRate = defaults.object(forKey: "matchFrameRate") as? Bool ?? true
         displayMatch = defaults.string(forKey: "displayMatch") ?? "automatic"
         keepFilmsGB = defaults.object(forKey: "keepFilmsGB") as? Double ?? Double(FilmCachePolicy.defaultCapacity >> 30)
@@ -224,6 +227,9 @@ final class AppModel: ObservableObject {
         settings.$echoCancellation.dropFirst().removeDuplicates().sink { [weak self] value in
             self?.party?.hub.echoCancellation = value
         }.store(in: &cancellables)
+        settings.$microphoneChoice.dropFirst().removeDuplicates().sink { [weak self] value in
+            self?.party?.hub.microphoneChoice = value
+        }.store(in: &cancellables)
     }
 
     init() {
@@ -268,6 +274,7 @@ final class AppModel: ObservableObject {
                              camera: synthetic ? .synthetic(label: options.label, hue: options.joinCode == nil ? 0.62 : 0.05) : .camera)
         party.systemSpatialAudio = settings.systemSpatialAudio
         party.echoCancellation = settings.echoCancellation
+        party.microphoneChoice = settings.microphoneChoice
         party.videoEffects = effects
         return party
     }

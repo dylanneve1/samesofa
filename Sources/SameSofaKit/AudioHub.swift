@@ -334,6 +334,14 @@ public final class AudioHub: NSObject, RTCAudioDevice {
             onRouteChange?()
         }
     }
+    /// Which microphone the call records from (the system's default is never changed).
+    /// A change rebuilds a running engine (main thread).
+    public var microphoneChoice = MicrophoneChoice.standard {
+        didSet {
+            guard microphoneChoice != oldValue, engine != nil else { return }
+            engineConfigurationChanged()
+        }
+    }
     /// The sound output in use (checked every second while live).
     public private(set) var outputRoute = OutputRoute.unknown
     /// Called on the main thread when `outputRoute`, `cancelsFilmEcho` or `microphoneState` changes.
@@ -518,7 +526,7 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     private var voiceProcessingWanted: Bool {
         guard mode == .live, !voiceProcessingHeldOff || forceVoiceProcessingForTesting else { return false }
         if forceVoiceProcessingForTesting { return true }
-        let microphone = AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting).input != nil
+        let microphone = AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting, choice: microphoneChoice).input != nil
         return echoCancellation.usesVoiceProcessing(output: OutputDevice.currentRoute().kind, microphone: microphone)
     }
 
@@ -542,7 +550,7 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         logEchoFigures()
         guard mode == .live, supervisionForTesting, wanted else { return }
         guard let engine, engine.isRunning else { start(); return }
-        if let builtFor, builtFor != AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting) {
+        if let builtFor, builtFor != AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting, choice: microphoneChoice) {
             engineConfigurationChanged()
         } else if let builtForKind, builtForKind != outputRoute.kind, !forceVoiceProcessingForTesting,
                   voiceProcessingActive != voiceProcessingWanted {
@@ -618,7 +626,7 @@ public final class AudioHub: NSObject, RTCAudioDevice {
             failStartsForTesting -= 1
             return Self.simulatedFailure
         }
-        let signature = AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting)
+        let signature = AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting, choice: microphoneChoice)
         // Touching AVAudioEngine.inputNode without any input device raises an
         // Objective-C exception, and without permission it only records silence.
         var microphone = MicrophoneState.working
@@ -665,9 +673,14 @@ public final class AudioHub: NSObject, RTCAudioDevice {
 
             if microphone == .working, let device = signature.input {
                 let input = engine.inputNode
-                if !processing { InputDevice.select(device, for: input) }
-                let inputFormat = input.outputFormat(forBus: 0)
-                if inputFormat.sampleRate > 0, inputFormat.channelCount > 0 {
+                var selected = true
+                if !processing { selected = InputDevice.select(device, for: input) }
+                // Voice processing: its processed side. Without: the chosen device's own format (see connectionFormat).
+                let format: AVAudioFormat? = processing ? input.outputFormat(forBus: 0) : InputDevice.connectionFormat(for: input)
+                if !selected {
+                    Self.echoLog.error("echo: the chosen microphone could not be selected; recording from the default one")
+                }
+                if let inputFormat = format, inputFormat.sampleRate > 0, inputFormat.channelCount > 0 {
                     do {
                         let converter = try CaptureConverter(format: inputFormat.streamDescription.pointee)
                         let canceller = SSEchoCancellerCreate(1, 1, 1)
@@ -712,7 +725,7 @@ public final class AudioHub: NSObject, RTCAudioDevice {
             return "\(thrown.localizedDescription)"
         }
         // Taken after the start: voice processing may have set the devices' formats itself.
-        builtFor = processing ? AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting) : signature
+        builtFor = processing ? AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting, choice: microphoneChoice) : signature
         builtForKind = route.kind
         voiceProcessingActive = processing
         if processing { voiceProcessingProblem = nil }
@@ -725,11 +738,20 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         Self.echoLog.log("""
             echo: call audio started: apple voice processing \(processing ? "on" : "off", privacy: .public) \
             (wanted \(voiceProcessing ? "yes" : "no", privacy: .public), ducking of other sound \(ducking ?? "none", privacy: .public)), \
-            output \(route.kind.rawValue, privacy: .public), microphone \(rate, privacy: .public) Hz \(channels, privacy: .public) ch, \
-            setting \(self.echoCancellation.rawValue, privacy: .public)
+            output \(route.kind.rawValue, privacy: .public), microphone \(summary ?? "none", privacy: .public) \(rate, privacy: .public) Hz \
+            \(channels, privacy: .public) ch (choice \(self.microphoneChoiceKind, privacy: .public)), setting \(self.echoCancellation.rawValue, privacy: .public)
             """)
         onRouteChange?()
         return nil
+    }
+
+    /// The kind of microphone choice, for the log (never a device's ID).
+    private var microphoneChoiceKind: String {
+        switch microphoneChoice {
+        case .automatic: return "automatic"
+        case .systemDefault: return "system default"
+        case .device: return "a chosen device"
+        }
     }
 
     static func duckingName(_ level: AVAudioVoiceProcessingOtherAudioDuckingConfiguration.Level) -> String {

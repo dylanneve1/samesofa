@@ -86,6 +86,29 @@ final class AudioRoutingTests: XCTestCase {
         XCTAssertEqual(ControlMessage.decode(message.encoded()), message)
     }
 
+    func testMicrophoneChoice() {
+        typealias C = MicrophoneChoice.Candidate
+        let builtIn = C(id: 1, uid: "BuiltInMicrophoneDevice", transport: .builtIn, channels: 3)
+        let headset = C(id: 2, uid: "AA-BB-CC:input", transport: .bluetooth, channels: 1)
+        let usb = C(id: 3, uid: "usb-mic", transport: .usb, channels: 2)
+        let all = [builtIn, headset, usb]
+        // Sony headphones connected, macOS made their microphone the default: the built-in one is used.
+        XCTAssertEqual(MicrophoneChoice.automatic.pick(systemDefault: headset, all: all), builtIn)
+        XCTAssertEqual(MicrophoneChoice.automatic.pick(systemDefault: usb, all: all), usb)
+        // No built-in microphone (a Mac mini): the headset is all there is.
+        XCTAssertEqual(MicrophoneChoice.automatic.pick(systemDefault: headset, all: [headset]), headset)
+        XCTAssertEqual(MicrophoneChoice.systemDefault.pick(systemDefault: headset, all: all), headset)
+        XCTAssertEqual(MicrophoneChoice.device(uid: "usb-mic").pick(systemDefault: headset, all: all), usb)
+        // A chosen device that is gone: automatic.
+        XCTAssertEqual(MicrophoneChoice.device(uid: "gone").pick(systemDefault: headset, all: all), builtIn)
+        XCTAssertNil(MicrophoneChoice.automatic.pick(systemDefault: nil, all: []))
+        for choice in [MicrophoneChoice.automatic, .systemDefault, .device(uid: "x:y")] {
+            XCTAssertEqual(MicrophoneChoice(stored: choice.stored), choice)
+        }
+        XCTAssertEqual(MicrophoneChoice(stored: nil), .automatic)
+        XCTAssertEqual(MicrophoneChoice(stored: "uid:"), .automatic)
+    }
+
     func testEchoCancellationMode() {
         XCTAssertEqual(EchoCancellationMode(stored: nil), .appleVoiceProcessing)
         XCTAssertEqual(EchoCancellationMode(stored: "nonsense"), .appleVoiceProcessing)
