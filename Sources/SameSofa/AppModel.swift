@@ -200,6 +200,8 @@ final class AppModel: ObservableObject {
     /// The camera effects and reactions panels (buttons, E and R).
     @Published var effectsPanelShown = LaunchOptions.shared.show == "effects"
     @Published var reactionsPanelShown = LaunchOptions.shared.show == "reactions"
+    /// Remembering each other (PairingViews.swift).
+    lazy var pairing = PairingGlue(model: self)
     private var cancellables: Set<AnyCancellable> = []
     private let options = LaunchOptions.shared
 
@@ -233,6 +235,7 @@ final class AppModel: ObservableObject {
         }
         DisplayMatcher.shared.start(model: self)
         DispatchQueue.main.async { self.runLaunchOptions() }
+        pairing.start()
     }
 
     /// Containers the host can pick. MP4/MOV are shared as they are; the rest

@@ -192,6 +192,11 @@ public final class Party: ObservableObject {
     private var wantedChannel = FileInfo.firstChannel
     /// The partner's protocol version, from its hello (nil: nobody here, or not said yet).
     public private(set) var partnerVersion: Int?
+    /// The partner's copy can remember this one (1.4: it said `pair(.available)`).
+    @Published public private(set) var partnerCanPair = false
+    /// What the partner says about remembering each other (see PairingController).
+    public let pairMessages = PassthroughSubject<PairMessage, Never>()
+    public func sendPair(_ message: PairMessage) { control?.send(.pair(message)) }
     /// Host: this partner has been told about a film on this visit.
     private var filmAnnounced = false
 
@@ -1111,6 +1116,7 @@ public final class Party: ObservableObject {
         let control = ControlChannel(channel: channel, now: { playback.localNow() }) { [weak self] message, at in self?.handle(message, receivedAt: at) }
         self.control = control
         control.send(.hello(role: role, protocolVersion: ControlMessage.protocolVersion))
+        control.send(.pair(.available))
         sendMediaState()
         if role == .host {
             // Nothing the guest says about a film counts until it has said which film it is on.
@@ -1160,6 +1166,8 @@ public final class Party: ObservableObject {
             partnerVersion = version
             turn.partnerVersion = version
             refreshVersionNote()
+        case .pair(let message):
+            if message == .available { partnerCanPair = true } else { pairMessages.send(message) }
         case .fileInfo(let info):
             guard role == .guest else { return }
             if receiver != nil, info.film == nil || info.film == guestFilm {
