@@ -151,6 +151,9 @@ public enum ControlMessage: Codable, Equatable, Sendable {
     case nextIn(seconds: Double, name: String)
     /// Either side: not now.
     case nextCancel
+    // Since 1.4. Older apps cannot decode it and ignore it.
+    /// Either side: a reaction (one of a few emoji), shown floating up on both screens.
+    case reaction(emoji: String)
 
     /// 1: SameSofa 1.0 to 1.2.0. 2: 1.2.1 (reconnecting in the same room,
     /// seeks that drop queued chunks). 3: 1.3 (rooms without a film, changing
