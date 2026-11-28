@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import SameSofaCore
+import SameSofaVideo
 import os
 import WebRTC
 
@@ -75,11 +76,23 @@ public final class CallSession: NSObject, RTCPeerConnectionDelegate {
     private var hasRemoteDescription = false
     private let cameraSource: CameraSource
     public private(set) var cameraOn = true
+    private let startsWithCamera: Bool
+    private let effects: VideoEffectsEngine?
+    /// The camera's frames go through this on their way to `videoSource` (the capturer holds its delegate weakly).
+    private var pipe: EffectsPipe?
+    /// The real camera in use (nil: off, synthetic or none), for the system's camera reactions and effects.
+    public private(set) var cameraDevice: AVCaptureDevice?
 
-    public init(role: PeerRole, audio: AudioHub, ice: IceSettings, camera: CameraSource) {
+    /// `cameraOn` false: the camera stays off until `startCamera()` (it can
+    /// still be turned on later in this call: the source is kept).
+    /// `effects`: what is done to the camera picture before it is sent (nil: nothing).
+    public init(role: PeerRole, audio: AudioHub, ice: IceSettings, camera: CameraSource, cameraOn: Bool = true,
+                effects: VideoEffectsEngine? = nil) {
+        self.effects = effects
         self.role = role
         self.audio = audio
         self.cameraSource = camera
+        self.startsWithCamera = cameraOn
         RTCInitializeSSL()
         factory = RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(),
                                            decoderFactory: RTCDefaultVideoDecoderFactory(),
@@ -123,40 +136,56 @@ public final class CallSession: NSObject, RTCPeerConnectionDelegate {
             for encoding in params.encodings { encoding.maxBitrateBps = 700_000; encoding.maxFramerate = 30 }
             sender.parameters = params
         }
-        startCamera()
+        if startsWithCamera {
+            startCamera()
+        } else {
+            cameraOn = false
+            videoTrack.isEnabled = false
+        }
     }
 
     public func startCamera() {
-        guard let source = videoSource else { return }
+        // Already running: turning it "on" again must not start a second capturer.
+        guard let source = videoSource, cameraCapturer == nil, syntheticCapturer == nil else { return }
+        let pipe = self.pipe ?? EffectsPipe(output: source, engine: effects)
+        self.pipe = pipe
         switch cameraSource {
         case .none:
             break
         case .synthetic(let label, let hue):
-            let capturer = SyntheticCapturer(delegate: source, label: label, hue: hue)
+            let capturer = SyntheticCapturer(delegate: pipe, label: label, hue: hue)
             capturer.start()
             syntheticCapturer = capturer
         case .camera:
             guard let device = RTCCameraVideoCapturer.captureDevices().first(where: { $0.position == .front }) ?? RTCCameraVideoCapturer.captureDevices().first else { return }
-            let formats = RTCCameraVideoCapturer.supportedFormats(for: device)
-            // Closest to 640x480 keeps encode cheap and bandwidth low.
-            let format = formats.min(by: { a, b in
-                let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription)
-                let db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
-                return abs(Int(da.width) - 640) + abs(Int(da.height) - 480) < abs(Int(db.width) - 640) + abs(Int(db.height) - 480)
-            })
-            guard let format else { return }
+            guard let format = Self.cameraFormat(RTCCameraVideoCapturer.supportedFormats(for: device)) else { return }
             let fps = min(30, format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30)
-            let capturer = RTCCameraVideoCapturer(delegate: source)
+            let capturer = RTCCameraVideoCapturer(delegate: pipe)
             capturer.startCapture(with: device, format: format, fps: Int(fps))
             cameraCapturer = capturer
+            cameraDevice = device
         }
         cameraOn = true
         localVideoTrack?.isEnabled = true
     }
 
+    /// Closest to 640x480 (cheap to encode, light on the uplink), preferring
+    /// formats the system's video effects work with (Portrait, Studio Light,
+    /// Background, Reactions), so that whatever is switched on in Control
+    /// Center applies to this call too. Never wider than 1280.
+    static func cameraFormat(_ formats: [AVCaptureDevice.Format]) -> AVCaptureDevice.Format? {
+        func size(_ f: AVCaptureDevice.Format) -> CMVideoDimensions { CMVideoFormatDescriptionGetDimensions(f.formatDescription) }
+        func distance(_ f: AVCaptureDevice.Format) -> Int { abs(Int(size(f).width) - 640) + abs(Int(size(f).height) - 480) }
+        let modest = formats.filter { size($0).width <= 1280 }
+        let pool = modest.isEmpty ? formats : modest
+        let best = pool.map(SystemCameraEffects.effectsScore).max() ?? 0
+        return pool.filter { SystemCameraEffects.effectsScore($0) == best }.min { distance($0) < distance($1) }
+    }
+
     public func stopCamera() {
         cameraCapturer?.stopCapture()
         cameraCapturer = nil
+        cameraDevice = nil
         syntheticCapturer?.stop()
         syntheticCapturer = nil
         cameraOn = false

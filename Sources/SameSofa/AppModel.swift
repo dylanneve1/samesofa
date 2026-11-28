@@ -1,8 +1,10 @@
 import AppKit
 import AVFoundation
 import Combine
+import ImageIO
 import SameSofaCore
 import SameSofaKit
+import SameSofaVideo
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -40,6 +42,9 @@ final class AppSettings: ObservableObject {
     /// How much disk space films kept for resuming may take, in GB (0: keep nothing).
     @Published var keepFilmsGB: Double { didSet { defaults.set(keepFilmsGB, forKey: "keepFilmsGB") } }
 
+    /// Camera effects (background, look) on what this Mac sends.
+    @Published var videoEffects: VideoEffectsSettings { didSet { defaults.set(videoEffects.encoded, forKey: "videoEffects") } }
+
     init() {
         serverURL = defaults.string(forKey: "serverURL") ?? AppSettings.builtInServer
         stunURLs = defaults.string(forKey: "stunURLs") ?? IceSettings.defaultSTUN.joined(separator: ", ")
@@ -50,6 +55,9 @@ final class AppSettings: ObservableObject {
         matchFrameRate = defaults.object(forKey: "matchFrameRate") as? Bool ?? true
         displayMatch = defaults.string(forKey: "displayMatch") ?? "automatic"
         keepFilmsGB = defaults.object(forKey: "keepFilmsGB") as? Double ?? Double(FilmCachePolicy.defaultCapacity >> 30)
+        // Scripted runs (tests, screenshots) start from what they are given, not from this Mac's choice.
+        videoEffects = LaunchOptions.shared.isScripted ? (LaunchOptions.shared.effects ?? VideoEffectsSettings())
+            : VideoEffectsSettings.decode(defaults.data(forKey: "videoEffects"))
         // A command-line override is handy for testing two copies on one Mac.
         if let override = LaunchOptions.shared.server { serverURL = override }
     }
@@ -103,9 +111,11 @@ struct LaunchOptions {
     /// Things to do by themselves once the two are together (or, with `--script-alone`, once the room is
     /// open), for tests and screenshots: "8:film=/path/a.mp4;20:close;25:film=/path/b.mkv;40:drop;50:leave".
     /// Seconds count from that moment. Actions: film=<path>, close, play, pause, seek=<seconds>, drop,
-    /// camera=on|off, mic=on|off, queue=<path>, next, cancelnext, leave.
+    /// camera=on|off, mic=on|off, queue=<path>, next, cancelnext, react=<emoji>, leave.
     var script: [(after: Double, action: String, argument: String)] = []
     var scriptAlone = false
+    /// Camera effects to start with: "blur", "blur=0.3", "preset=dusk", "custom=/path.jpg", "look=warm", comma-separated.
+    var effects: VideoEffectsSettings?
 
     init() {
         var args = ArraySlice(CommandLine.arguments.dropFirst())
@@ -129,6 +139,20 @@ struct LaunchOptions {
             case "--test-connection": testConnectionOutput = args.popFirst()
             case "--room": room = true
             case "--script-alone": scriptAlone = true
+            case "--effects":
+                var e = VideoEffectsSettings()
+                for item in (args.popFirst() ?? "").split(separator: ",") {
+                    let kv = item.split(separator: "=", maxSplits: 1).map(String.init)
+                    let value = kv.count > 1 ? kv[1] : ""
+                    switch kv[0] {
+                    case "blur": e.background = .blur; if let v = Double(value) { e.blurStrength = v }
+                    case "preset": e.background = .preset; e.presetID = value
+                    case "custom": e.background = .custom; e.customImagePath = value
+                    case "look": e.look = VideoEffectsSettings.Look(rawValue: value) ?? .natural
+                    default: break
+                    }
+                }
+                effects = e
             case "--script":
                 for step in (args.popFirst() ?? "").split(separator: ";") {
                     let parts = step.split(separator: ":", maxSplits: 1)
@@ -171,6 +195,13 @@ final class AppModel: ObservableObject {
         }
     }
     let settings = AppSettings()
+    /// Applies the camera effects to every call's outgoing picture.
+    let effects = VideoEffectsEngine()
+    /// The camera effects and reactions panels (buttons, E and R).
+    @Published var effectsPanelShown = LaunchOptions.shared.show == "effects"
+    @Published var reactionsPanelShown = LaunchOptions.shared.show == "reactions"
+    /// Remembering each other (PairingViews.swift).
+    lazy var pairing = PairingGlue(model: self)
     private var cancellables: Set<AnyCancellable> = []
     private let options = LaunchOptions.shared
 
@@ -179,6 +210,8 @@ final class AppModel: ObservableObject {
     private var sweepTimer: Timer?
 
     private func observeSettings() {
+        // Effects change at once, in the call too.
+        settings.$videoEffects.sink { [effects] value in effects.settings = value }.store(in: &cancellables)
         // The limit for kept films applies straight away.
         settings.$keepFilmsGB.sink { value in
             FilmCache.shared.capacity = Int64(max(0, value) * Double(1 << 30))
@@ -202,6 +235,7 @@ final class AppModel: ObservableObject {
         }
         DisplayMatcher.shared.start(model: self)
         DispatchQueue.main.async { self.runLaunchOptions() }
+        pairing.start()
     }
 
     /// Containers the host can pick. MP4/MOV are shared as they are; the rest
@@ -226,6 +260,7 @@ final class AppModel: ObservableObject {
                              audioMode: synthetic ? .synthetic : .live,
                              camera: synthetic ? .synthetic(label: options.label, hue: options.joinCode == nil ? 0.62 : 0.05) : .camera)
         party.systemSpatialAudio = settings.systemSpatialAudio
+        party.videoEffects = effects
         return party
     }
 
@@ -343,7 +378,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The code a guest just tried, when it didn't work: the join screen comes
+    /// back with it filled in, so a mistyped character is one fix, not six.
+    @Published var retryCode: String?
+    private var lastJoinCode: String?
+
     func join(code: String) {
+        lastJoinCode = code
+        retryCode = nil
         if let out = options.typeTestOutput { try? "join:\(code)".write(to: out, atomically: true, encoding: .utf8) }
         guard let ps = partySettings() else { return }
         notice = nil
@@ -403,6 +445,7 @@ final class AppModel: ObservableObject {
                 case "cancelnext": party.cancelNext()
                 case "camera": party.cameraOn = step.argument != "off"
                 case "mic": party.micOn = step.argument != "off"
+                case "react": party.sendReaction(step.argument)
                 case "leave": self.leaveParty()
                 default: break
                 }
@@ -427,6 +470,7 @@ final class AppModel: ObservableObject {
         cancellables.removeAll()
         observeSettings()
         notice = message.isEmpty ? nil : message
+        retryCode = retryJoin ? lastJoinCode : nil
         screen = retryJoin ? .join : .welcome
     }
 
@@ -447,6 +491,54 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// "Your own" background: a picture from this Mac. A copy is kept (at most
+    /// 1920 pixels across), so moving or deleting the original changes nothing.
+    func chooseCustomBackground() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose a picture for your background"
+        panel.prompt = "Use as background"
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        let done: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let stored = Self.storeBackground(url)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if let stored {
+                        self.settings.videoEffects.customImagePath = stored
+                        self.settings.videoEffects.background = .custom
+                    } else {
+                        NSSound.beep()   // not a picture this Mac can read
+                    }
+                }
+            }
+        }
+        // While the effects panel (a popover) is open the sheet would close it: a free-standing panel instead.
+        panel.begin(completionHandler: done)
+    }
+
+    static func storeBackground(_ url: URL) -> String? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 1920,
+              ] as CFDictionary) else { return nil }
+        let fm = FileManager.default
+        guard let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        let dir = support.appendingPathComponent("SameSofa/Backgrounds", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        // Only one picture of your own is kept.
+        for old in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where old.lastPathComponent.hasPrefix("custom-") {
+            try? fm.removeItem(at: old)
+        }
+        let target = dir.appendingPathComponent("custom-\(UUID().uuidString).jpg")
+        guard let dest = CGImageDestinationCreateWithURL(target as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? target.path : nil
     }
 
     static func requestPermissions(synthetic: Bool) async {

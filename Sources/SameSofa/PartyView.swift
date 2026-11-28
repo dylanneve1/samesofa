@@ -14,9 +14,14 @@ struct PartyView: View {
     @State private var controlsVisible = true
     @State private var lastActivity = Date()
     @State private var bubbleVisible = true
-    @State private var bubbleLarge = false
-    @State private var bubbleOffset: CGSize = .zero
+    /// The bubble's width and where it was moved to (from its default spot), kept with the window.
+    @SceneStorage("bubble.width") private var bubbleWidth: Double = VideoBubble.smallWidth
+    @SceneStorage("bubble.dx") private var bubbleDX: Double = 0
+    @SceneStorage("bubble.dy") private var bubbleDY: Double = 0
+    /// Width over height of the partner's picture (the bubble takes its shape).
+    @State private var bubbleAspect: CGFloat = 4.0 / 3.0
     @State private var dragStart: CGSize?
+    @State private var resizeStart: (width: Double, offset: CGSize)?
     @State private var scrubbing: Double?
     @State private var keyMonitor: Any?
     @State private var lastPointer: CGPoint?
@@ -56,6 +61,9 @@ struct PartyView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
+
+                // Reactions float over the film and the call alike.
+                ReactionsOverlay(party: party)
 
                 VStack(spacing: 0) {
                     topBar
@@ -327,11 +335,12 @@ struct PartyView: View {
                                  help: playback.subtitlesOn ? "Hide subtitles" : "Show subtitles") { playback.setSubtitles(!playback.subtitlesOn) }
                 }
                 ToggleButton(on: party.micOn, onIcon: "mic.fill", offIcon: "mic.slash.fill",
-                             help: party.micOn ? "Mute your microphone" : "Unmute") { party.micOn.toggle() }
+                             help: party.micOn ? "Mute your microphone (M)" : "Unmute (M)") { party.micOn.toggle() }
                 ToggleButton(on: party.cameraOn, onIcon: "video.fill", offIcon: "video.slash.fill",
-                             help: party.cameraOn ? "Turn your camera off" : "Turn your camera on") { party.cameraOn.toggle() }
+                             help: party.cameraOn ? "Turn your camera off (C)" : "Turn your camera on (C)") { party.cameraOn.toggle() }
+                CallExtrasButtons(party: party)
                 ToggleButton(on: bubbleVisible, onIcon: "person.crop.square.fill", offIcon: "person.crop.square",
-                             help: bubbleVisible ? "Hide the video bubble" : "Show the video bubble") {
+                             help: bubbleVisible ? "Hide the video bubble (B)" : "Show the video bubble (B)") {
                     withAnimation(.spring(duration: 0.3)) { bubbleVisible.toggle() }
                 }
                 Button { showQuality.toggle() } label: {
@@ -356,9 +365,19 @@ struct PartyView: View {
 
     // MARK: Video bubble
 
+    private var bubbleOffset: CGSize {
+        get { CGSize(width: bubbleDX, height: bubbleDY) }
+        nonmutating set { bubbleDX = newValue.width; bubbleDY = newValue.height }
+    }
+
+    private func bubbleLimits(_ container: CGSize) -> ClosedRange<Double> {
+        TileGeometry.widthLimits(containerWidth: container.width, containerHeight: container.height, aspect: bubbleAspect)
+    }
+
     private func bubbleSize(_ container: CGSize) -> CGSize {
-        let width: CGFloat = bubbleLarge ? min(380, container.width * 0.4) : min(230, container.width * 0.28)
-        return CGSize(width: width, height: width * 0.75)
+        let limits = bubbleLimits(container)
+        let width = CGFloat(min(limits.upperBound, max(limits.lowerBound, bubbleWidth)))
+        return CGSize(width: width, height: width / bubbleAspect)
     }
 
     @ViewBuilder private func bubble(in container: CGSize) -> some View {
@@ -370,12 +389,32 @@ struct PartyView: View {
         let clamped = CGPoint(x: min(max(raw.x, size.width / 2 + 8), container.width - size.width / 2 - 8),
                               y: min(max(raw.y, size.height / 2 + 8), container.height - size.height / 2 - 8))
         if bubbleVisible {
-            VideoBubble(party: party, size: size, large: $bubbleLarge, visible: $bubbleVisible)
+            VideoBubble(party: party, size: size, visible: $bubbleVisible, aspect: $bubbleAspect,
+                        toggleSize: {
+                            withAnimation(.spring(duration: 0.3)) {
+                                bubbleWidth = bubbleWidth < VideoBubble.largeWidth - 20 ? VideoBubble.largeWidth : VideoBubble.smallWidth
+                            }
+                        },
+                        resize: { grip, translation in
+                            // Pulled by a corner or an edge: the shape stays, the opposite side stays put.
+                            if resizeStart == nil { resizeStart = (Double(size.width), CGSize(width: clamped.x - base.x, height: clamped.y - base.y)) }
+                            guard let start = resizeStart else { return }
+                            let width = TileGeometry.resizedWidth(start: start.width, aspect: bubbleAspect, grip: grip,
+                                                                  dx: translation.width, dy: translation.height, limits: bubbleLimits(container))
+                            let shift = TileGeometry.centerShift(from: start.width, to: width, aspect: bubbleAspect, grip: grip)
+                            // The default spot moves with the width (it hangs from the top-right corner).
+                            let baseShift = CGSize(width: -(width - start.width) / 2, height: (width - start.width) / bubbleAspect / 2)
+                            bubbleWidth = width
+                            bubbleOffset = CGSize(width: start.offset.width + shift.dx - baseShift.width,
+                                                  height: start.offset.height + shift.dy - baseShift.height)
+                        },
+                        resizeEnded: { resizeStart = nil })
                 .position(clamped)
                 .gesture(
                     DragGesture()
                         .onChanged { value in
-                            if dragStart == nil { dragStart = bubbleOffset }
+                            guard resizeStart == nil else { return }
+                            if dragStart == nil { dragStart = CGSize(width: clamped.x - base.x, height: clamped.y - base.y) }
                             bubbleOffset = CGSize(width: dragStart!.width + value.translation.width,
                                                   height: dragStart!.height + value.translation.height)
                         }
@@ -408,6 +447,17 @@ struct PartyView: View {
             case 124: if film { playback.skip(by: 10); poke(); return nil }; return event  // right
             case 3: toggleFullScreen(); return nil                        // F
             case 46: party.micOn.toggle(); poke(); return nil             // M
+            case 8: party.cameraOn.toggle(); poke(); return nil           // C
+            case 4:                                                       // H: a heart
+                if party.phase == .together { party.sendReaction("❤️"); return nil }
+                return event
+            case 15:                                                      // R: reactions
+                if party.phase == .together { model.reactionsPanelShown.toggle(); poke(); return nil }
+                return event
+            case 14: model.effectsPanelShown.toggle(); poke(); return nil  // E: camera effects
+            case 11:                                                      // B: the video bubble
+                if film { withAnimation(.spring(duration: 0.3)) { bubbleVisible.toggle() }; poke(); return nil }
+                return event
             case 53:                                                      // esc
                 if let w = NSApp.keyWindow, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil); return nil }
                 return event
@@ -429,16 +479,30 @@ func timeString(_ seconds: Double) -> String {
 }
 
 struct VideoBubble: View {
+    static let smallWidth: Double = 230
+    static let largeWidth: Double = 400
     @ObservedObject var party: Party
     let size: CGSize
-    @Binding var large: Bool
     @Binding var visible: Bool
+    /// The partner's picture's shape, as it arrives.
+    @Binding var aspect: CGFloat
+    /// Double-click and the hover button: small or large.
+    let toggleSize: () -> Void
+    /// A corner or an edge is being pulled (how far since the pull began).
+    let resize: (TileGeometry.Grip, CGSize) -> Void
+    let resizeEnded: () -> Void
     @State private var hovering = false
+
+    private var large: Bool { size.width >= Self.largeWidth - 20 }
 
     var body: some View {
         ZStack {
             if party.partnerCameraOn, party.remoteVideoTrack != nil {
-                RTCVideoSurface(track: party.remoteVideoTrack, cornerRadius: 18)
+                RTCVideoSurface(track: party.remoteVideoTrack, cornerRadius: 18) { videoSize in
+                    let next = videoSize.width / videoSize.height
+                    // Within sensible shapes only (a portrait phone-like 3:4 up to 21:9).
+                    if next.isFinite, abs(next - aspect) > 0.01 { aspect = min(2.4, max(0.75, next)) }
+                }
             } else {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(Color(white: 0.13))
@@ -467,14 +531,15 @@ struct VideoBubble: View {
                     .padding(9)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
+            ResizeGrips(visible: hovering, onChange: resize, onEnd: resizeEnded)
             if hovering {
                 HStack(spacing: 6) {
-                    Button { withAnimation(.spring(duration: 0.3)) { large.toggle() } } label: {
+                    Button(action: toggleSize) {
                         Image(systemName: large ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 12, weight: .bold)).frame(width: 28, height: 28)
                     }
                     .buttonStyle(CircleButtonStyle())
-                    .help(large ? "Smaller" : "Bigger")
+                    .help(large ? "Smaller (or pull a corner or an edge)" : "Bigger (or pull a corner or an edge)")
                     Button { withAnimation(.spring(duration: 0.3)) { visible = false } } label: {
                         Image(systemName: "eye.slash").font(.system(size: 12, weight: .bold)).frame(width: 28, height: 28)
                     }
@@ -491,7 +556,7 @@ struct VideoBubble: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
         .shadow(color: .black.opacity(0.55), radius: 18, y: 6)
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
-        .onTapGesture(count: 2) { withAnimation(.spring(duration: 0.3)) { large.toggle() } }
+        .onTapGesture(count: 2, perform: toggleSize)
         .animation(.spring(duration: 0.3), value: size)
     }
 }

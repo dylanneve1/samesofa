@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import Foundation
 import SameSofaCore
+import SameSofaVideo
 import WebRTC
 
 /// Progress of turning the host's film into something both Macs can play.
@@ -24,6 +25,8 @@ public struct PartySettings {
     /// Leave spatial audio to the system instead of playing a plain downmix.
     public var systemSpatialAudio = false
     public var camera: CameraSource
+    /// Camera effects applied to what this side sends (kept across reconnects; nil: none).
+    public var videoEffects: VideoEffectsEngine?
 
     public init(serverURL: URL, ice: IceSettings = IceSettings(), audioMode: AudioMode = .live, camera: CameraSource = .camera) {
         self.serverURL = serverURL
@@ -189,6 +192,11 @@ public final class Party: ObservableObject {
     private var wantedChannel = FileInfo.firstChannel
     /// The partner's protocol version, from its hello (nil: nobody here, or not said yet).
     public private(set) var partnerVersion: Int?
+    /// The partner's copy can remember this one (1.4: it said `pair(.available)`).
+    @Published public private(set) var partnerCanPair = false
+    /// What the partner says about remembering each other (see PairingController).
+    public let pairMessages = PassthroughSubject<PairMessage, Never>()
+    public func sendPair(_ message: PairMessage) { control?.send(.pair(message)) }
     /// Host: this partner has been told about a film on this visit.
     private var filmAnnounced = false
 
@@ -924,7 +932,10 @@ public final class Party: ObservableObject {
     private func startCall() {
         teardownCall()
         callsStarted += 1
-        let call = CallSession(role: role, audio: hub, ice: settings.ice, camera: cameraOn ? settings.camera : .none)
+        // The camera source is always given: a call that starts with the camera
+        // off can still turn it on (before 1.4 it stayed dark until the next call).
+        let call = CallSession(role: role, audio: hub, ice: settings.ice, camera: settings.camera, cameraOn: cameraOn,
+                               effects: settings.videoEffects)
         call.delegate = self
         self.call = call
         localVideoTrack = call.localVideoTrack
@@ -1105,6 +1116,7 @@ public final class Party: ObservableObject {
         let control = ControlChannel(channel: channel, now: { playback.localNow() }) { [weak self] message, at in self?.handle(message, receivedAt: at) }
         self.control = control
         control.send(.hello(role: role, protocolVersion: ControlMessage.protocolVersion))
+        control.send(.pair(.available))
         sendMediaState()
         if role == .host {
             // Nothing the guest says about a film counts until it has said which film it is on.
@@ -1154,6 +1166,8 @@ public final class Party: ObservableObject {
             partnerVersion = version
             turn.partnerVersion = version
             refreshVersionNote()
+        case .pair(let message):
+            if message == .available { partnerCanPair = true } else { pairMessages.send(message) }
         case .fileInfo(let info):
             guard role == .guest else { return }
             if receiver != nil, info.film == nil || info.film == guestFilm {
@@ -1259,9 +1273,68 @@ public final class Party: ObservableObject {
         case .mediaState(let camera, let mic):
             partnerCameraOn = camera
             partnerMicOn = mic
+        case .reaction(let emoji):
+            guard Self.reactionEmoji.contains(emoji) else { return }
+            reactionsReceived += 1
+            showReaction(emoji, fromPartner: true)
         case .bye:
             partnerLeft()
         }
+    }
+
+    // MARK: Reactions
+
+    /// The reactions that can be sent (anything else from a partner is ignored).
+    public static let reactionEmoji = ["❤️", "😂", "😮", "😢", "👏", "🍿"]
+
+    /// A reaction on screen: floats up over the film and the call for a moment, on both Macs.
+    public struct Reaction: Identifiable, Equatable {
+        public let id = UUID()
+        public let emoji: String
+        public let fromPartner: Bool
+    }
+
+    @Published public private(set) var reactions: [Reaction] = []
+    /// How many reactions came from the partner (tests).
+    public private(set) var reactionsReceived = 0
+    private var recentSends: [Date] = []
+
+    /// Sends a reaction to the partner and shows it here too. A burst is
+    /// capped (at most 8 in two seconds) so it stays a gesture, not a flood.
+    public func sendReaction(_ emoji: String) {
+        guard Self.reactionEmoji.contains(emoji), phase == .together else { return }
+        let now = Date()
+        recentSends = recentSends.filter { now.timeIntervalSince($0) < 2 }
+        guard recentSends.count < 8 else { return }
+        recentSends.append(now)
+        showReaction(emoji, fromPartner: false)
+        // Partners before 1.4 can't decode it and ignore it.
+        control?.send(.reaction(emoji: emoji))
+    }
+
+    private func showReaction(_ emoji: String, fromPartner: Bool) {
+        let reaction = Reaction(emoji: emoji, fromPartner: fromPartner)
+        if reactions.count >= 12 { reactions.removeFirst() }
+        reactions.append(reaction)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.reactionLifetime) { [weak self] in
+            self?.reactions.removeAll { $0.id == reaction.id }
+        }
+    }
+
+    /// How long a reaction stays on screen (s).
+    public static let reactionLifetime = 3.2
+
+    /// The real camera in use, if any (for the system's camera reactions and video effects).
+    public var cameraDevice: AVCaptureDevice? { call?.cameraDevice }
+
+    /// One of the system's camera reactions (macOS 14+): macOS draws it into
+    /// the camera picture, so the partner sees it in the video. False when this camera can't.
+    @discardableResult
+    public func performCameraReaction(_ reaction: CameraReaction) -> Bool {
+        guard let device = cameraDevice, device.canPerformReactionEffects,
+              device.availableReactionTypes.contains(reaction.systemType) else { return false }
+        device.performEffect(for: reaction.systemType)
+        return true
     }
 
     private func sendMediaState() {

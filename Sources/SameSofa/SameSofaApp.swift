@@ -11,6 +11,7 @@ struct SameSofaApp: App {
             RootView()
                 .environmentObject(model)
                 .environmentObject(model.settings)
+                .environmentObject(model.pairing.controller)
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 820, minHeight: 520)
                 .modifier(LaunchWindowOpener())
@@ -52,6 +53,7 @@ struct SameSofaApp: App {
         Settings {
             SettingsView()
                 .environmentObject(model.settings)
+                .environmentObject(model.pairing.controller)
                 .preferredColorScheme(.dark)
         }
     }
@@ -86,6 +88,7 @@ struct RootView: View {
             }
         }
         .ignoresSafeArea()
+        .overlay { PairingOverlay() }
         .animation(.easeInOut(duration: 0.25), value: model.screen)
         .sheet(isPresented: firstLaunchNotice) { FirstLaunchNotice { noticeSeen = true } }
     }

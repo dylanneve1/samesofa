@@ -25,6 +25,7 @@ struct WelcomeView: View {
         VStack(spacing: 40) {
             Spacer()
             Wordmark()
+            PartnerPresenceView()
             HStack(spacing: 20) {
                 BigChoice(icon: "person.2.fill", title: "Join",
                           subtitle: "Your partner gives you a code", primary: true) {
@@ -133,6 +134,8 @@ struct NoticeView: View {
 struct JoinView: View {
     @EnvironmentObject var model: AppModel
     @State private var code = LaunchOptions.shared.prefill.map(RoomCode.sanitizeTyping) ?? ""
+    /// The code was filled in from the last try: don't join again until it is changed.
+    @State private var refilled = false
 
     var body: some View {
         VStack(spacing: 34) {
@@ -157,6 +160,7 @@ struct JoinView: View {
                 .accessibilityHidden(true)
             }
             .onChange(of: code) { _, newValue in
+                if refilled { refilled = false; return }
                 if newValue.count == RoomCode.length {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                         if code == newValue { submit() }
@@ -167,6 +171,7 @@ struct JoinView: View {
             HStack(spacing: 14) {
                 Button {
                     model.notice = nil
+                    model.retryCode = nil
                     model.screen = .welcome
                 } label: {
                     Text("Back").frame(width: 110, height: 40)
@@ -185,6 +190,13 @@ struct JoinView: View {
             Spacer()
         }
         .padding(40)
+        .onAppear {
+            // Back after a code that didn't work: it is still there to correct (or to try again as it is).
+            if code.isEmpty, let last = model.retryCode {
+                refilled = true
+                code = RoomCode.sanitizeTyping(last)
+            }
+        }
     }
 
     private func submit() {

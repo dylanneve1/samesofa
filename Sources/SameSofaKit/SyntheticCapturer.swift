@@ -64,12 +64,39 @@ final class SyntheticCapturer: RTCVideoCapturer {
         let bottom = NSColor(hue: fmod(hue + 0.08, 1), saturation: 0.6, brightness: 0.25, alpha: 1).cgColor
         let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [top, bottom] as CFArray, locations: [0, 1])!
         ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: 0), options: [])
-        // A friendly abstract "head and shoulders" that sways gently.
+        // A friendly cartoon person that sways gently: enough of a person for
+        // Vision's segmentation, so the camera effects can be seen in tests and screenshots.
         let t = Double(frameIndex) / 15
         let cx = w / 2 + CGFloat(sin(t * 0.7) * 18)
-        ctx.setFillColor(NSColor(white: 1, alpha: 0.22).cgColor)
-        ctx.fillEllipse(in: CGRect(x: cx - 70, y: h * 0.42, width: 140, height: 140))
-        ctx.fillEllipse(in: CGRect(x: cx - 150, y: -h * 0.25, width: 300, height: 260))
+        let s = h / 480
+        let torso = CGMutablePath()
+        torso.move(to: CGPoint(x: cx - 190 * s, y: 0))
+        torso.addCurve(to: CGPoint(x: cx - 60 * s, y: h * 0.36), control1: CGPoint(x: cx - 185 * s, y: h * 0.25), control2: CGPoint(x: cx - 150 * s, y: h * 0.34))
+        torso.addLine(to: CGPoint(x: cx + 60 * s, y: h * 0.36))
+        torso.addCurve(to: CGPoint(x: cx + 190 * s, y: 0), control1: CGPoint(x: cx + 150 * s, y: h * 0.34), control2: CGPoint(x: cx + 185 * s, y: h * 0.25))
+        torso.closeSubpath()
+        ctx.setFillColor(NSColor(hue: fmod(hue + 0.33, 1), saturation: 0.6, brightness: 0.5, alpha: 1).cgColor)
+        ctx.addPath(torso)
+        ctx.fillPath()
+        let skin = NSColor(calibratedRed: 0.87, green: 0.68, blue: 0.56, alpha: 1).cgColor
+        let headY = h * 0.40
+        ctx.setFillColor(skin)
+        ctx.fill(CGRect(x: cx - 30 * s, y: h * 0.33, width: 60 * s, height: 50 * s))
+        ctx.fillEllipse(in: CGRect(x: cx - 84 * s, y: headY + 70 * s, width: 22 * s, height: 40 * s))
+        ctx.fillEllipse(in: CGRect(x: cx + 62 * s, y: headY + 70 * s, width: 22 * s, height: 40 * s))
+        ctx.fillEllipse(in: CGRect(x: cx - 72 * s, y: headY, width: 144 * s, height: 180 * s))
+        ctx.setFillColor(NSColor(calibratedRed: 0.22, green: 0.14, blue: 0.09, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: cx - 80 * s, y: headY + 95 * s, width: 160 * s, height: 105 * s))
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: cx - 42 * s, y: headY + 92 * s, width: 26 * s, height: 14 * s))
+        ctx.fillEllipse(in: CGRect(x: cx + 16 * s, y: headY + 92 * s, width: 26 * s, height: 14 * s))
+        ctx.setFillColor(NSColor(calibratedRed: 0.25, green: 0.18, blue: 0.12, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: cx - 34 * s, y: headY + 94 * s, width: 10 * s, height: 10 * s))
+        ctx.fillEllipse(in: CGRect(x: cx + 24 * s, y: headY + 94 * s, width: 10 * s, height: 10 * s))
+        ctx.setFillColor(NSColor(calibratedRed: 0.7, green: 0.35, blue: 0.35, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: cx - 22 * s, y: headY + 38 * s, width: 44 * s, height: 14 * s))
+        ctx.setFillColor(NSColor(calibratedRed: 0.78, green: 0.58, blue: 0.47, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: cx - 9 * s, y: headY + 62 * s, width: 18 * s, height: 26 * s))
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 34, weight: .semibold),
             .foregroundColor: NSColor(white: 1, alpha: 0.85),

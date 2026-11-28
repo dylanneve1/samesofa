@@ -38,11 +38,12 @@ struct HangoutStage: View {
     var body: some View {
         partner
             .overlay {
-                // You, small in the corner of your partner's picture.
+                // You, small in a corner of your partner's picture: drag it to another
+                // corner, pull its inner corner or edges to resize it.
                 GeometryReader { geo in
-                    selfView(width: min(176, max(96, geo.size.width * 0.26)))
-                        .padding(min(16, geo.size.width * 0.03))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    if party.cameraOn, party.localVideoTrack != nil {
+                        SelfTile(party: party, container: geo.size)
+                    }
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -81,15 +82,77 @@ struct HangoutStage: View {
                 .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
         }
     }
+}
 
-    @ViewBuilder private func selfView(width: CGFloat) -> some View {
-        if party.cameraOn, party.localVideoTrack != nil {
-            RTCVideoSurface(track: party.localVideoTrack, cornerRadius: 14, mirrored: true)
-                .frame(width: width, height: width * 0.75)
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.35), lineWidth: 1))
-                .shadow(color: .black.opacity(0.45), radius: 10)
-                .accessibilityLabel("Your own camera")
-        }
+/// Your own picture in a corner of your partner's (no film on screen).
+/// It snaps to the corner it is dropped nearest to, and keeps its size and
+/// corner with the window.
+struct SelfTile: View {
+    @ObservedObject var party: Party
+    let container: CGSize
+    @SceneStorage("selfTile.width") private var width: Double = 176
+    @SceneStorage("selfTile.corner.x") private var cornerX: Double = 1
+    @SceneStorage("selfTile.corner.y") private var cornerY: Double = 1
+    @State private var drag: CGSize = .zero
+    @State private var resizeStartWidth: Double?
+    @State private var hovering = false
+    private let aspect: CGFloat = 4.0 / 3.0
+
+    private var corner: TileGeometry.Grip { TileGeometry.Grip(sx: cornerX, sy: cornerY) }
+    private var limits: ClosedRange<Double> {
+        // Smaller than the bubble over the film: it sits on a face.
+        let upper = min(container.width * 0.45, container.height * 0.45 * aspect, 520)
+        let lower = min(110, upper)
+        return lower...max(lower, upper)
+    }
+    private var size: CGSize {
+        let w = CGFloat(min(limits.upperBound, max(limits.lowerBound, width)))
+        return CGSize(width: w, height: w / aspect)
+    }
+    private var margin: CGFloat { min(16, container.width * 0.03) }
+
+    /// The tile's centre when it sits in its corner.
+    private var home: CGPoint {
+        CGPoint(x: cornerX < 0 ? margin + size.width / 2 : container.width - margin - size.width / 2,
+                y: cornerY < 0 ? margin + size.height / 2 : container.height - margin - size.height / 2)
+    }
+
+    var body: some View {
+        RTCVideoSurface(track: party.localVideoTrack, cornerRadius: 14, mirrored: true)
+            .frame(width: size.width, height: size.height)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.35), lineWidth: 1))
+            .overlay {
+                ResizeGrips(grips: TileGeometry.Grip.facingAway(from: corner), visible: hovering, cornerRadius: 14) { grip, t in
+                    if resizeStartWidth == nil { resizeStartWidth = Double(size.width) }
+                    // Pinned to its corner: pulling away from it grows the tile.
+                    width = TileGeometry.resizedWidth(start: resizeStartWidth ?? width, aspect: aspect, grip: grip,
+                                                      dx: t.width, dy: t.height, limits: limits)
+                } onEnd: {
+                    resizeStartWidth = nil
+                }
+            }
+            .shadow(color: .black.opacity(0.45), radius: 10)
+            .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
+            .position(x: home.x + drag.width, y: home.y + drag.height)
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        guard resizeStartWidth == nil else { return }
+                        drag = value.translation
+                    }
+                    .onEnded { value in
+                        guard resizeStartWidth == nil else { return }
+                        let dropped = CGPoint(x: home.x + value.translation.width, y: home.y + value.translation.height)
+                        let next = TileGeometry.nearestCorner(x: dropped.x, y: dropped.y, containerWidth: container.width, containerHeight: container.height)
+                        withAnimation(.spring(duration: 0.35)) {
+                            cornerX = next.sx
+                            cornerY = next.sy
+                            drag = .zero
+                        }
+                    }
+            )
+            .help("Drag to another corner; pull a corner or an edge to resize")
+            .accessibilityLabel("Your own camera")
     }
 }
 
@@ -108,9 +171,10 @@ struct HangoutControls: View {
             status
             HStack(spacing: 12) {
                 ToggleButton(on: party.micOn, onIcon: "mic.fill", offIcon: "mic.slash.fill",
-                             help: party.micOn ? "Mute your microphone" : "Unmute", size: 46) { party.micOn.toggle() }
+                             help: party.micOn ? "Mute your microphone (M)" : "Unmute (M)", size: 46) { party.micOn.toggle() }
                 ToggleButton(on: party.cameraOn, onIcon: "video.fill", offIcon: "video.slash.fill",
-                             help: party.cameraOn ? "Turn your camera off" : "Turn your camera on", size: 46) { party.cameraOn.toggle() }
+                             help: party.cameraOn ? "Turn your camera off (C)" : "Turn your camera on (C)", size: 46) { party.cameraOn.toggle() }
+                CallExtrasButtons(party: party, size: 46)
                 VolumeControl(icon: "person.wave.2", value: $party.voiceVolume, help: "Your partner's voice")
                     .padding(.horizontal, 6)
                 if party.role == .host {

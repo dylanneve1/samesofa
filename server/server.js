@@ -2,17 +2,19 @@
 
 // SameSofa signalling server: pairs two people by a short room code and
 // relays WebRTC offer/answer/ICE messages between them. Stateless apart from
-// an in-memory map of open rooms; nothing is logged about message contents.
+// an in-memory map of open rooms (and, since 1.4, of paired Macs that are
+// open: presence.js); nothing is logged about message contents.
 
 const http = require('http');
 const { WebSocketServer } = require('ws');
 const { RoomRegistry } = require('./rooms');
+const { PresenceRegistry, handlePresence, goOffline } = require('./presence');
 
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const MAX_BAD_JOINS = 10;
 const HEARTBEAT_MS = 25_000;
 
-function createServer({ registry = new RoomRegistry(), log = () => {} } = {}) {
+function createServer({ registry = new RoomRegistry(), presence = new PresenceRegistry(), log = () => {} } = {}) {
   const httpServer = http.createServer((req, res) => {
     // Plain HTTP GET is only used as a health check.
     res.writeHead(200, { 'content-type': 'text/plain' });
@@ -36,6 +38,8 @@ function createServer({ registry = new RoomRegistry(), log = () => {} } = {}) {
       let msg;
       try { msg = JSON.parse(data.toString('utf8')); } catch { return send(ws, { type: 'error', error: 'bad-json' }); }
       if (!msg || typeof msg.type !== 'string') return send(ws, { type: 'error', error: 'bad-message' });
+      // Paired Macs saying they are open (1.4): see presence.js.
+      if (msg.type.startsWith('presence-') && handlePresence(ws, msg, { presence, send })) return;
 
       switch (msg.type) {
         case 'create': {
@@ -77,7 +81,7 @@ function createServer({ registry = new RoomRegistry(), log = () => {} } = {}) {
       }
     });
 
-    ws.on('close', () => leave(ws));
+    ws.on('close', () => { leave(ws); goOffline(ws, { presence, send }); });
     ws.on('error', () => {});
   });
 
@@ -109,6 +113,7 @@ function createServer({ registry = new RoomRegistry(), log = () => {} } = {}) {
     httpServer,
     wss,
     registry,
+    presence,
     listen(port, host) {
       return new Promise((resolve) => httpServer.listen(port, host, () => resolve(httpServer.address())));
     },
