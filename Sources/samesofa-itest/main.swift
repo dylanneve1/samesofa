@@ -4,6 +4,7 @@
 //
 // Usage: samesofa-itest --server ws://127.0.0.1:8787 --film test.mp4 [--soak 120] [--throttle 400000]
 //        samesofa-itest --server ws://127.0.0.1:8787 --convert-suite a.mkv,b.avi,...   (see ConversionSuite.swift)
+//        samesofa-itest --server ws://127.0.0.1:8787 --pair-test   (see PairSuite.swift)
 
 import AVFoundation
 import CryptoKit
@@ -89,6 +90,14 @@ if let list = args["next-test"], let server = args["server"].flatMap(URL.init(st
     guard films.count == 2 else { print("usage: --next-test short.mp4,b.mp4"); exit(2) }
     RoomSuite(server: server).runNext(short: films[0], filmB: films[1])
 }
+
+// Two Macs that remember each other (1.4): pairing, presence, starting a call by themselves.
+if let list = args["make-pair"] {
+    let folders = list.split(separator: ",").map { URL(fileURLWithPath: String($0)) }
+    guard folders.count == 2 else { print("usage: --make-pair folderA,folderB"); exit(2) }
+    PairSuite.makePair(folders[0], folders[1], names: ("Alex", "Sam"))
+}
+if args["pair-test"] != nil, let server = args["server"].flatMap(URL.init(string:)) { PairSuite(server: server).run() }
 
 guard let server = args["server"].flatMap(URL.init(string:)), let filmPath = args["film"] else {
     print("usage: samesofa-itest --server ws://127.0.0.1:8787 --film test.mp4 [--soak seconds] [--throttle bytesPerSecond]")
