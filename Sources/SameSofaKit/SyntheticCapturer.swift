@@ -75,7 +75,7 @@ final class SyntheticCapturer: RTCVideoCapturer {
         torso.addLine(to: CGPoint(x: cx + 60 * s, y: h * 0.36))
         torso.addCurve(to: CGPoint(x: cx + 190 * s, y: 0), control1: CGPoint(x: cx + 150 * s, y: h * 0.34), control2: CGPoint(x: cx + 185 * s, y: h * 0.25))
         torso.closeSubpath()
-        ctx.setFillColor(NSColor(hue: fmod(hue + 0.45, 1), saturation: 0.55, brightness: 0.55, alpha: 1).cgColor)
+        ctx.setFillColor(NSColor(hue: fmod(hue + 0.33, 1), saturation: 0.6, brightness: 0.5, alpha: 1).cgColor)
         ctx.addPath(torso)
         ctx.fillPath()
         let skin = NSColor(calibratedRed: 0.87, green: 0.68, blue: 0.56, alpha: 1).cgColor
