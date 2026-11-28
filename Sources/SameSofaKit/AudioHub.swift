@@ -167,6 +167,12 @@ public struct AudioDiagnostics: Sendable {
     public var microphoneFeedsOnlyTheCanceller: Bool?
     /// Apple's voice processing is off on both ends of the engine.
     public var voiceProcessingOff = true
+    /// Apple's voice processing is on (input and output of the engine).
+    public var voiceProcessingOn: Bool { !voiceProcessingOff }
+    /// It should be on: the setting asks for it, the output is loudspeakers and a microphone is in use.
+    public var voiceProcessingExpected = false
+    /// How strongly voice processing may duck other sound (the film), as set: "min", "mid", "max", or nil when off.
+    public var otherAudioDucking: String?
     /// How much echo the canceller removes (dB, AEC3's ERLE), or nil before it has a figure.
     public var echoReductionDb: Double?
     /// The canceller's estimate of the delay from the reference to the microphone (ms).
@@ -177,10 +183,12 @@ public struct AudioDiagnostics: Sendable {
 ///
 /// The film is not played here: AVPlayer plays it straight to the normal
 /// sound output, untouched, whether or not a call is running. This class
-/// plays the other person's voice and records the microphone through a plain
-/// AVAudioEngine (no Apple voice processing, which would also process and
-/// duck the film), and cleans the microphone with WebRTC's echo canceller
-/// (AEC3). WebRTC inside the call only knows the voice it plays, so SameSofa
+/// plays the other person's voice and records the microphone through an
+/// AVAudioEngine. On loudspeakers (and unless the setting says "SameSofa
+/// only") the engine runs with Apple's voice processing, which removes the
+/// voice it plays itself from the microphone, with the ducking of other sound
+/// (the film) at its minimum. Either way the microphone is then cleaned with
+/// WebRTC's echo canceller (AEC3). WebRTC inside the call only knows the voice it plays, so SameSofa
 /// runs its own canceller instance and tells it everything the speakers
 /// play: the voice, and a copy of the film's sound taken from the player
 /// (FilmAudioTap) and lined up with the player's clock. That is the same with
@@ -203,6 +211,10 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     /// whatever the output's latency really is. AEC3 finds the exact delay.
     static let referenceLead = 0.04
     private static let scratchFrames = 48_000
+    private static let simulatedFailure = "simulated failure"
+    /// Unified log, subsystem "app.samesofa", category "echo". Only figures
+    /// and fixed words are public; nothing personal, no device names.
+    static let echoLog = Logger(subsystem: "app.samesofa", category: "echo")
 
     // MARK: Main thread only
 
@@ -219,6 +231,16 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     private var routeTimer: Timer?
     private var inputSummary: String?
     private var inputFormatSummary: String?
+    /// The running engine has Apple's voice processing on.
+    public private(set) var voiceProcessingActive = false
+    /// Why voice processing is not on although it was wanted (nil: it is on, or not wanted).
+    public private(set) var voiceProcessingProblem: String?
+    /// The output kind the running engine was built for.
+    private var builtForKind: OutputKind?
+    /// Voice processing failed or kept rebuilding the engine: off until the call ends.
+    private var voiceProcessingHeldOff = false
+    /// Host times of recent rebuilds while voice processing was on.
+    private var voiceProcessingRebuilds: [Double] = []
 
     // MARK: Shared with the audio threads (atomic)
 
@@ -302,6 +324,16 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         get { muted.value }
         set { muted.value = newValue }
     }
+    /// Apple's voice processing on loudspeakers, or SameSofa's canceller only.
+    /// A change rebuilds a running engine (main thread).
+    public var echoCancellation = EchoCancellationMode.standard {
+        didSet {
+            guard echoCancellation != oldValue else { return }
+            voiceProcessingHeldOff = false
+            if engine != nil { engineConfigurationChanged() }
+            onRouteChange?()
+        }
+    }
     /// The sound output in use (checked every second while live).
     public private(set) var outputRoute = OutputRoute.unknown
     /// Called on the main thread when `outputRoute`, `cancelsFilmEcho` or `microphoneState` changes.
@@ -344,6 +376,8 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     public var supervisionForTesting = true
     /// Record from this device instead of the preferred microphone.
     public var inputDeviceForTesting: UInt32?
+    /// Use Apple's voice processing whatever the output (needs an input device).
+    public var forceVoiceProcessingForTesting = false
 
     public init(mode: AudioMode) {
         self.mode = mode
@@ -452,7 +486,20 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         if mode == .synthetic { startSynthetic(); return }
         if let engine, engine.isRunning { return }
         teardownEngine()
-        if let failure = startEngine() {
+        var failure = startEngine(voiceProcessing: voiceProcessingWanted)
+        if let problem = failure, problem != Self.simulatedFailure, voiceProcessingWanted {
+            // Voice processing would not start with these devices: try at once without it.
+            teardownEngine()
+            failure = startEngine(voiceProcessing: false)
+            if failure == nil {
+                // Without it the call's audio runs: it was voice processing. Off for this call.
+                Self.echoLog.error("echo: Apple voice processing did not start; the call's audio runs without it (SameSofa's canceller only)")
+                voiceProcessingProblem = "it did not start (\(problem))"
+                voiceProcessingHeldOff = true
+            }
+            // Otherwise the devices are still settling: the next attempt tries with voice processing again.
+        }
+        if let failure {
             if startFailures == 0 || engineError != failure { NSLog("SameSofa: the call's audio did not start (\(failure)); trying again") }
             engineError = failure
             startFailures += 1
@@ -466,6 +513,14 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     }
 
     private var wanted: Bool { playing.value || recording.value }
+
+    /// Voice processing is to be used for the engine about to be built.
+    private var voiceProcessingWanted: Bool {
+        guard mode == .live, !voiceProcessingHeldOff || forceVoiceProcessingForTesting else { return false }
+        if forceVoiceProcessingForTesting { return true }
+        let microphone = AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting).input != nil
+        return echoCancellation.usesVoiceProcessing(output: OutputDevice.currentRoute().kind, microphone: microphone)
+    }
 
     private func scheduleRetry() {
         guard supervisionForTesting, !retryScheduled else { return }
@@ -489,22 +544,38 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         guard let engine, engine.isRunning else { start(); return }
         if let builtFor, builtFor != AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting) {
             engineConfigurationChanged()
+        } else if let builtForKind, builtForKind != outputRoute.kind, !forceVoiceProcessingForTesting,
+                  voiceProcessingActive != voiceProcessingWanted {
+            // Headphones plugged into (or out of) the same device: voice processing goes on or off.
+            engineConfigurationChanged()
         }
     }
 
     /// Every 10 s while the other person's voice is playing: what the canceller is doing with it
-    /// (Console, process SameSofa). No device names, nothing of what is said.
-    private func logEchoFigures() {
-        guard mode == .live, microphoneActive, voicePeak.value > 0.01 else { return }
+    /// (unified log, subsystem "app.samesofa", category "echo"). Figures only: no device names, nothing of what is said.
+    private func logEchoFigures(force: Bool = false) {
+        guard force || (mode == .live && microphoneActive && voicePeak.value > 0.01) else { return }
         let now = HostClock.now
-        guard now - lastEchoLog >= 10 else { return }
+        guard force || now - lastEchoLog >= 10 else { return }
         lastEchoLog = now
         let erle = erleTenths.value, delay = echoDelay.value
-        NSLog("SameSofa: echo canceller: reduction %@, delay %@; voice out peak %.3f, film reference %@, output %@",
-              erle >= 0 ? String(format: "%.1f dB", Double(erle) / 10) : "none yet",
-              delay >= 0 ? "\(delay) ms" : "not found",
-              voicePeak.value, cancelsFilmEcho ? "on" : "off", outputRoute.transport.rawValue)
+        let reduction = erle >= 0 ? String(format: "%.1f dB", Double(erle) / 10) : "none yet"
+        let delayText = delay >= 0 ? "\(delay) ms" : "not found"
+        let peak = Double(voicePeak.value), microphonePeak = Double(capturePeak.value)
+        let film = cancelsFilmEcho ? "on" : "off"
+        let output = outputRoute.kind.rawValue
+        let voiceProcessing = voiceProcessingActive ? "on" : "off"
+        Self.echoLog.log("""
+            echo canceller: reduction \(reduction, privacy: .public), delay \(delayText, privacy: .public); \
+            voice out peak \(peak, format: .fixed(precision: 3), privacy: .public), \
+            microphone peak \(microphonePeak, format: .fixed(precision: 3), privacy: .public), \
+            film reference \(film, privacy: .public), output \(output, privacy: .public), \
+            apple voice processing \(voiceProcessing, privacy: .public)
+            """)
     }
+
+    /// Test hook: writes the echo canceller line now, whatever the state (main thread).
+    public func logEchoFiguresForTesting() { logEchoFigures(force: true) }
 
     private func teardownEngine() {
         if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
@@ -523,6 +594,8 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         voiceNode = nil
         sinkNode = nil
         builtFor = nil
+        builtForKind = nil
+        voiceProcessingActive = false
         // The engine has stopped; the gate covers a callback that was still on its way out.
         var oldCanceller: OpaquePointer?
         captureGate.withLockUnchecked {
@@ -538,18 +611,19 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         voiceReference.clear()
     }
 
-    /// Builds and starts the engine. Returns nil, or why it could not.
-    private func startEngine() -> String? {
+    /// Builds and starts the engine, with Apple's voice processing or without.
+    /// Returns nil, or why it could not.
+    private func startEngine(voiceProcessing: Bool) -> String? {
         if failStartsForTesting > 0 {
             failStartsForTesting -= 1
-            return "simulated failure"
+            return Self.simulatedFailure
         }
         let signature = AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting)
         // Touching AVAudioEngine.inputNode without any input device raises an
         // Objective-C exception, and without permission it only records silence.
         var microphone = MicrophoneState.working
         let access = AVCaptureDevice.authorizationStatus(for: .audio)
-        if signature.input == nil || AVCaptureDevice.default(for: .audio) == nil {
+        if signature.input == nil || (AVCaptureDevice.default(for: .audio) == nil && inputDeviceForTesting == nil) {
             microphone = .noDevice
         } else if access == .denied || access == .restricted {
             microphone = .accessDenied
@@ -558,7 +632,28 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         self.engine = engine
         var thrown: Error?
         var summary: String?, formatSummary: String?
+        var processing = false, ducking: String?
+        var startedRate = 0, startedChannels = 0
+        let route = OutputDevice.currentRoute()
         let exception = SSCatchException {
+            if voiceProcessing, microphone == .working || self.forceVoiceProcessingForTesting {
+                // Before anything is connected: voice processing changes the formats of both ends.
+                let input = engine.inputNode
+                do {
+                    try input.setVoiceProcessingEnabled(true)
+                } catch {
+                    thrown = error
+                    return
+                }
+                if let device = signature.input { InputDevice.select(device, for: input) }
+                // The film plays outside the engine (AVPlayer): voice processing would duck it. Keep that to the minimum.
+                input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
+                    enableAdvancedDucking: false, duckingLevel: .min)
+                input.isVoiceProcessingBypassed = false
+                input.isVoiceProcessingInputMuted = false
+                processing = input.isVoiceProcessingEnabled && engine.outputNode.isVoiceProcessingEnabled
+                ducking = Self.duckingName(input.voiceProcessingOtherAudioDuckingConfiguration.duckingLevel)
+            }
             let mono = AVAudioFormat(standardFormatWithSampleRate: Self.rtcRate, channels: 1)!
             let voice = AVAudioSourceNode(format: mono) { [weak self] _, timestamp, frames, abl in
                 self?.renderVoice(frames: Int(frames), timestamp: timestamp, abl: abl) ?? noErr
@@ -570,7 +665,7 @@ public final class AudioHub: NSObject, RTCAudioDevice {
 
             if microphone == .working, let device = signature.input {
                 let input = engine.inputNode
-                InputDevice.select(device, for: input)
+                if !processing { InputDevice.select(device, for: input) }
                 let inputFormat = input.outputFormat(forBus: 0)
                 if inputFormat.sampleRate > 0, inputFormat.channelCount > 0 {
                     do {
@@ -589,6 +684,8 @@ public final class AudioHub: NSObject, RTCAudioDevice {
                         engine.connect(input, to: sink, format: inputFormat)
                         self.sinkNode = sink
                         summary = AudioDevices.info(device, scope: kAudioDevicePropertyScopeInput).transport.rawValue
+                        startedRate = Int(inputFormat.sampleRate)
+                        startedChannels = Int(inputFormat.channelCount)
                         formatSummary = "\(Int(inputFormat.sampleRate)) Hz, \(inputFormat.channelCount) channel\(inputFormat.channelCount == 1 ? "" : "s")"
                     } catch {
                         microphone = .unusable("\(error)")
@@ -608,17 +705,57 @@ public final class AudioHub: NSObject, RTCAudioDevice {
             do { try engine.start() } catch { thrown = error }
         }
         if let exception { return exception }
-        if let thrown { return "\(thrown.localizedDescription)" }
-        builtFor = signature
+        if let thrown {
+            if let error = thrown as NSError? {
+                Self.echoLog.error("echo: the call's audio did not start (voice processing \(voiceProcessing ? "on" : "off", privacy: .public)), error \(error.code, privacy: .public)")
+            }
+            return "\(thrown.localizedDescription)"
+        }
+        // Taken after the start: voice processing may have set the devices' formats itself.
+        builtFor = processing ? AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting) : signature
+        builtForKind = route.kind
+        voiceProcessingActive = processing
+        if processing { voiceProcessingProblem = nil }
+        else if voiceProcessing && microphone == .working { voiceProcessingProblem = "it could not be switched on" }
+        else if !voiceProcessing { voiceProcessingProblem = voiceProcessingHeldOff ? voiceProcessingProblem : nil }
         inputSummary = summary
         inputFormatSummary = formatSummary
         microphoneState = microphone
+        let rate = startedRate, channels = startedChannels
+        Self.echoLog.log("""
+            echo: call audio started: apple voice processing \(processing ? "on" : "off", privacy: .public) \
+            (wanted \(voiceProcessing ? "yes" : "no", privacy: .public), ducking of other sound \(ducking ?? "none", privacy: .public)), \
+            output \(route.kind.rawValue, privacy: .public), microphone \(rate, privacy: .public) Hz \(channels, privacy: .public) ch, \
+            setting \(self.echoCancellation.rawValue, privacy: .public)
+            """)
+        onRouteChange?()
         return nil
+    }
+
+    static func duckingName(_ level: AVAudioVoiceProcessingOtherAudioDuckingConfiguration.Level) -> String {
+        switch level {
+        case .min: return "min"
+        case .mid: return "mid"
+        case .max: return "max"
+        case .default: return "default"
+        @unknown default: return "\(level.rawValue)"
+        }
     }
 
     private func engineConfigurationChanged() {
         guard mode == .live, engine != nil else { return }
         engineRestarts += 1
+        if voiceProcessingActive {
+            // Voice processing that keeps changing the devices under itself would rebuild the engine forever.
+            let now = HostClock.now
+            voiceProcessingRebuilds = voiceProcessingRebuilds.filter { now - $0 < 10 } + [now]
+            if voiceProcessingRebuilds.count >= 4, !forceVoiceProcessingForTesting {
+                voiceProcessingHeldOff = true
+                voiceProcessingProblem = "it kept restarting the call's sound"
+                voiceProcessingRebuilds = []
+                Self.echoLog.error("echo: Apple voice processing kept restarting the call's audio; off for this call")
+            }
+        }
         teardownEngine()
         updateRoute()
         if wanted { start() }
@@ -635,12 +772,16 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         if echoDelay.value >= 0 { result.echoDelayMs = echoDelay.value }
         capturePeak.value = 0
         guard let engine else { return result }
+        result.voiceProcessingExpected = voiceProcessingWanted && microphoneState == .working
         result.voiceProcessingOff = !engine.outputNode.isVoiceProcessingEnabled
         if let sinkNode {
             result.inputFormat = inputFormatSummary
             result.inputDevice = inputSummary
             let input = engine.inputNode
             result.voiceProcessingOff = result.voiceProcessingOff && !input.isVoiceProcessingEnabled
+            if input.isVoiceProcessingEnabled {
+                result.otherAudioDucking = Self.duckingName(input.voiceProcessingOtherAudioDuckingConfiguration.duckingLevel)
+            }
             let targets = engine.outputConnectionPoints(for: input, outputBus: 0)
             var onlySink = !targets.isEmpty && targets.allSatisfy { $0.node === sinkNode }
             // And nothing but the voice feeds the mixer.
@@ -730,6 +871,9 @@ public final class AudioHub: NSObject, RTCAudioDevice {
 
     public func stop() {
         teardownEngine()
+        voiceProcessingHeldOff = false
+        voiceProcessingProblem = nil
+        voiceProcessingRebuilds = []
         microphoneState = .notStarted
         syntheticTimer?.cancel()
         syntheticTimer = nil

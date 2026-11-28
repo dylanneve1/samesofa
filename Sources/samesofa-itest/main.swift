@@ -42,6 +42,10 @@ if args["audio-thread-test"] != nil { AudioThreadTests.runThreadTest() }
 if let film = args["audio-engine-test"] {
     AudioThreadTests.runEngineTest(film: film.isEmpty ? nil : URL(fileURLWithPath: film), realSwitch: args["real-output-switch"] != nil)
 }
+if let film = args["voice-processing-test"] {
+    if #available(macOS 14.2, *) { VoiceProcessingTest.run(film: URL(fileURLWithPath: film)) }
+    print("SUMMARY needs macOS 14.2 (Core Audio taps)"); exit(1)
+}
 // Film sound path measurements and the echo canceller simulation (no sound is played).
 if let list = args["audio-measure"] {
     FilmPathMeasure.run(files: list.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, referenceFFmpeg: args["reference-ffmpeg"],

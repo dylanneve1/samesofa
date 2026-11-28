@@ -85,4 +85,14 @@ final class AudioRoutingTests: XCTestCase {
         let message = ControlMessage.fileInfo(FileInfo(size: 1, name: "a", uti: "b", videoConverted: true, audioConverted: false))
         XCTAssertEqual(ControlMessage.decode(message.encoded()), message)
     }
+
+    func testEchoCancellationMode() {
+        XCTAssertEqual(EchoCancellationMode(stored: nil), .appleVoiceProcessing)
+        XCTAssertEqual(EchoCancellationMode(stored: "nonsense"), .appleVoiceProcessing)
+        XCTAssertEqual(EchoCancellationMode(stored: "sameSofaOnly"), .sameSofaOnly)
+        XCTAssertTrue(EchoCancellationMode.appleVoiceProcessing.usesVoiceProcessing(output: .speakers, microphone: true))
+        XCTAssertFalse(EchoCancellationMode.appleVoiceProcessing.usesVoiceProcessing(output: .headphones, microphone: true))
+        XCTAssertFalse(EchoCancellationMode.appleVoiceProcessing.usesVoiceProcessing(output: .speakers, microphone: false))
+        XCTAssertFalse(EchoCancellationMode.sameSofaOnly.usesVoiceProcessing(output: .speakers, microphone: true))
+    }
 }

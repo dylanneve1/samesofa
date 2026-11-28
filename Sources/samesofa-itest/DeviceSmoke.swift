@@ -114,6 +114,8 @@ enum DeviceSmoke {
             var device: String?
             var wiring: Bool?
             var voiceProcessingOff = true
+            var voiceProcessingExpected = false
+            var ducking: String?
             var state = MicrophoneState.notStarted
         }
         /// Lets the engine run for `duration` and reports what happened in that time.
@@ -129,7 +131,8 @@ enum DeviceSmoke {
                                captureCallbacks: after.captureCallbacks - before.captureCallbacks,
                                delivered: sent.0, capturedPeak: Double(after.capturedPeak), sentPeak: Double(sent.1) / 32768,
                                format: after.inputFormat, device: after.inputDevice, wiring: after.microphoneFeedsOnlyTheCanceller,
-                               voiceProcessingOff: after.voiceProcessingOff, state: hub.microphoneState)
+                               voiceProcessingOff: after.voiceProcessingOff, voiceProcessingExpected: after.voiceProcessingExpected,
+                               ducking: after.otherAudioDucking, state: hub.microphoneState)
         }
         /// Judges a measurement of `duration` seconds; returns a short verdict and notes problems under `label`.
         func judge(_ m: Measurement, duration: Double, label: String, microphoneExpected: Bool) -> String {
@@ -146,7 +149,10 @@ enum DeviceSmoke {
                 if m.capturedPeak == 0, m.captureCallbacks > 0 { faults.append("the microphone delivers digital silence (muted, or blocked by macOS?)") }
                 if m.wiring == false { faults.append("the microphone is connected to something other than the echo canceller") }
             }
-            if !m.voiceProcessingOff { faults.append("Apple's voice processing is on") }
+            if m.voiceProcessingOff == m.voiceProcessingExpected {
+                faults.append(m.voiceProcessingExpected ? "Apple's voice processing should be on (speakers) but is off" : "Apple's voice processing is on but should be off")
+            }
+            if !m.voiceProcessingOff, m.ducking != "min" { faults.append("voice processing ducks other sound (\(m.ducking ?? "?")), the film would be turned down") }
             for fault in faults { problems.append("\(label): \(fault)") }
             guard faults.isEmpty else { return "FAILED: " + faults.joined(separator: "; ") }
             guard microphoneExpected else { return "ok (output only)" }
@@ -164,7 +170,7 @@ enum DeviceSmoke {
         } else {
             row("microphone (\(first.device ?? preferred!.transport.rawValue))", judge(first, duration: seconds, label: "microphone", microphoneExpected: microphoneExpected))
             if microphoneExpected {
-                row("microphone wiring", first.wiring == true ? "to the echo canceller only (never to the speakers); Apple voice processing off" : "WRONG")
+                row("microphone wiring", first.wiring == true ? "to the echo canceller only (never to the speakers); Apple voice processing \(first.voiceProcessingOff ? "off" : "on, ducking of other sound \(first.ducking ?? "?")")" : "WRONG")
             }
         }
         row("echo reference", "ran on silence (voice and film), film trim \(Int(hub.filmReferenceTrim * 1000)) ms")

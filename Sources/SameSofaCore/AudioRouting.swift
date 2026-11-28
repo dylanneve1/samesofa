@@ -14,6 +14,30 @@ public enum OutputKind: String, Sendable {
     case headphones
 }
 
+/// How the microphone is cleaned of what this Mac's speakers play.
+public enum EchoCancellationMode: String, CaseIterable, Sendable {
+    /// Apple's voice processing (as in FaceTime) on the call's own sound when
+    /// the output is loudspeakers, then SameSofa's canceller (WebRTC AEC3)
+    /// for the film and whatever voice processing leaves behind.
+    case appleVoiceProcessing
+    /// SameSofa's canceller only (as in 1.4.0).
+    case sameSofaOnly
+
+    public static let standard = EchoCancellationMode.appleVoiceProcessing
+
+    /// Reads a stored setting; anything unknown is the standard choice.
+    public init(stored: String?) {
+        self = stored.flatMap(EchoCancellationMode.init(rawValue:)) ?? .standard
+    }
+
+    /// Whether Apple's voice processing runs for this output and microphone.
+    /// Headphones: the microphone hears no voice to remove, and voice
+    /// processing would only colour the microphone and the call's sound.
+    public func usesVoiceProcessing(output: OutputKind, microphone: Bool) -> Bool {
+        self == .appleVoiceProcessing && output == .speakers && microphone
+    }
+}
+
 /// The current sound output, as Core Audio describes it.
 public struct OutputRoute: Equatable, Sendable {
     public enum Transport: String, Sendable {
