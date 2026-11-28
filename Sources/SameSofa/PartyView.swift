@@ -62,6 +62,9 @@ struct PartyView: View {
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
+                // Reactions float over the film and the call alike.
+                ReactionsOverlay(party: party)
+
                 VStack(spacing: 0) {
                     topBar
                     Spacer()
@@ -332,11 +335,12 @@ struct PartyView: View {
                                  help: playback.subtitlesOn ? "Hide subtitles" : "Show subtitles") { playback.setSubtitles(!playback.subtitlesOn) }
                 }
                 ToggleButton(on: party.micOn, onIcon: "mic.fill", offIcon: "mic.slash.fill",
-                             help: party.micOn ? "Mute your microphone" : "Unmute") { party.micOn.toggle() }
+                             help: party.micOn ? "Mute your microphone (M)" : "Unmute (M)") { party.micOn.toggle() }
                 ToggleButton(on: party.cameraOn, onIcon: "video.fill", offIcon: "video.slash.fill",
-                             help: party.cameraOn ? "Turn your camera off" : "Turn your camera on") { party.cameraOn.toggle() }
+                             help: party.cameraOn ? "Turn your camera off (C)" : "Turn your camera on (C)") { party.cameraOn.toggle() }
+                CallExtrasButtons(party: party)
                 ToggleButton(on: bubbleVisible, onIcon: "person.crop.square.fill", offIcon: "person.crop.square",
-                             help: bubbleVisible ? "Hide the video bubble" : "Show the video bubble") {
+                             help: bubbleVisible ? "Hide the video bubble (B)" : "Show the video bubble (B)") {
                     withAnimation(.spring(duration: 0.3)) { bubbleVisible.toggle() }
                 }
                 Button { showQuality.toggle() } label: {
@@ -443,6 +447,17 @@ struct PartyView: View {
             case 124: if film { playback.skip(by: 10); poke(); return nil }; return event  // right
             case 3: toggleFullScreen(); return nil                        // F
             case 46: party.micOn.toggle(); poke(); return nil             // M
+            case 8: party.cameraOn.toggle(); poke(); return nil           // C
+            case 4:                                                       // H: a heart
+                if party.phase == .together { party.sendReaction("❤️"); return nil }
+                return event
+            case 15:                                                      // R: reactions
+                if party.phase == .together { model.reactionsPanelShown.toggle(); poke(); return nil }
+                return event
+            case 14: model.effectsPanelShown.toggle(); poke(); return nil  // E: camera effects
+            case 11:                                                      // B: the video bubble
+                if film { withAnimation(.spring(duration: 0.3)) { bubbleVisible.toggle() }; poke(); return nil }
+                return event
             case 53:                                                      // esc
                 if let w = NSApp.keyWindow, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil); return nil }
                 return event

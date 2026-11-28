@@ -14,6 +14,8 @@ public enum SystemCameraEffects {
         public var reactions = false
         public var reactionGestures = false
 
+        public init() {}
+
         /// Short words for what is on ("Portrait, Studio Light"), empty when nothing is.
         public var summary: String {
             var on: [String] = []

@@ -249,13 +249,18 @@ struct ShortcutsView: View {
         ("←  →", "Back or forward 10 seconds"),
         ("F", "Full screen"),
         ("M", "Mute or unmute your microphone"),
+        ("C", "Turn your camera off or on"),
+        ("E", "Camera effects: background and look"),
+        ("H", "Send a heart"),
+        ("R", "Reactions"),
+        ("B", "Hide or show the video bubble (during a film)"),
         ("Esc", "Leave full screen"),
         ("⌘O", "Choose a film (the host; the call goes on)"),
         ("⇧⌘O", "Add a film to Up next (the host)"),
         ("⇧⌘W", "Close the film, stay in the room (the host)"),
     ]
     /// How VoiceOver should say the keys.
-    static let spoken = ["Space": "Space bar", "←  →": "Left arrow and right arrow", "F": "F", "M": "M", "Esc": "Escape",
+    static let spoken = ["Space": "Space bar", "←  →": "Left arrow and right arrow", "F": "F", "M": "M", "C": "C", "E": "E", "H": "H", "R": "R", "B": "B", "Esc": "Escape",
                          "⌘O": "Command O", "⇧⌘O": "Shift Command O", "⇧⌘W": "Shift Command W"]
 
     var body: some View {

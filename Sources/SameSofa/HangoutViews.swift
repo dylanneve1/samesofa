@@ -171,9 +171,10 @@ struct HangoutControls: View {
             status
             HStack(spacing: 12) {
                 ToggleButton(on: party.micOn, onIcon: "mic.fill", offIcon: "mic.slash.fill",
-                             help: party.micOn ? "Mute your microphone" : "Unmute", size: 46) { party.micOn.toggle() }
+                             help: party.micOn ? "Mute your microphone (M)" : "Unmute (M)", size: 46) { party.micOn.toggle() }
                 ToggleButton(on: party.cameraOn, onIcon: "video.fill", offIcon: "video.slash.fill",
-                             help: party.cameraOn ? "Turn your camera off" : "Turn your camera on", size: 46) { party.cameraOn.toggle() }
+                             help: party.cameraOn ? "Turn your camera off (C)" : "Turn your camera on (C)", size: 46) { party.cameraOn.toggle() }
+                CallExtrasButtons(party: party, size: 46)
                 VolumeControl(icon: "person.wave.2", value: $party.voiceVolume, help: "Your partner's voice")
                     .padding(.horizontal, 6)
                 if party.role == .host {

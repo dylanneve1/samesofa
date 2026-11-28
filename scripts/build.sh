@@ -98,6 +98,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSHumanReadableCopyright</key><string>Copyright © 2026 SameSofa contributors. MIT-0 licence. Provided as is, without warranty.</string>
 	<key>NSCameraUsageDescription</key><string>SameSofa shows your face to your partner in a little bubble while you watch.</string>
+	<!-- macOS camera reactions (hearts, balloons...) may also start from hand gestures, as in FaceTime; the user can switch that off in Video Effects. -->
+	<key>NSCameraReactionEffectGesturesEnabledDefault</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>SameSofa lets you talk to your partner while you watch.</string>
 	<key>SameSofaDefaultServerURL</key><string>$SERVER_URL_XML</string>
 	<key>SameSofaProjectURL</key><string>$PROJECT_URL_XML</string>
