@@ -171,6 +171,8 @@ final class AppModel: ObservableObject {
         }
     }
     let settings = AppSettings()
+    /// Remembering each other (PairingViews.swift).
+    lazy var pairing = PairingGlue(model: self)
     private var cancellables: Set<AnyCancellable> = []
     private let options = LaunchOptions.shared
 
@@ -202,6 +204,7 @@ final class AppModel: ObservableObject {
         }
         DisplayMatcher.shared.start(model: self)
         DispatchQueue.main.async { self.runLaunchOptions() }
+        pairing.start()
     }
 
     /// Containers the host can pick. MP4/MOV are shared as they are; the rest

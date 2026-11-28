@@ -25,6 +25,7 @@ struct WelcomeView: View {
         VStack(spacing: 40) {
             Spacer()
             Wordmark()
+            PartnerPresenceView()
             HStack(spacing: 20) {
                 BigChoice(icon: "person.2.fill", title: "Join",
                           subtitle: "Your partner gives you a code", primary: true) {

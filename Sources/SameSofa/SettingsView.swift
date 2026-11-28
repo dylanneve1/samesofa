@@ -48,6 +48,8 @@ struct SettingsView: View {
                 KeptFilmsRow()
             } header: { Text("Films") }
 
+            PairingSettingsSection()
+
             Section {
                 TextField("Server address", text: $settings.serverURL, prompt: Text(AppSettings.placeholderServer))
                     .textFieldStyle(.roundedBorder)
