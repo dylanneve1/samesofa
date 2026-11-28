@@ -111,7 +111,7 @@ struct LaunchOptions {
     /// Things to do by themselves once the two are together (or, with `--script-alone`, once the room is
     /// open), for tests and screenshots: "8:film=/path/a.mp4;20:close;25:film=/path/b.mkv;40:drop;50:leave".
     /// Seconds count from that moment. Actions: film=<path>, close, play, pause, seek=<seconds>, drop,
-    /// camera=on|off, mic=on|off, queue=<path>, next, cancelnext, leave.
+    /// camera=on|off, mic=on|off, queue=<path>, next, cancelnext, react=<emoji>, leave.
     var script: [(after: Double, action: String, argument: String)] = []
     var scriptAlone = false
     /// Camera effects to start with: "blur", "blur=0.3", "preset=dusk", "custom=/path.jpg", "look=warm", comma-separated.
@@ -442,6 +442,7 @@ final class AppModel: ObservableObject {
                 case "cancelnext": party.cancelNext()
                 case "camera": party.cameraOn = step.argument != "off"
                 case "mic": party.micOn = step.argument != "off"
+                case "react": party.sendReaction(step.argument)
                 case "leave": self.leaveParty()
                 default: break
                 }
