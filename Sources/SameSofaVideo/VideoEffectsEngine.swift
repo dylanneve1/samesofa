@@ -31,6 +31,8 @@ public final class VideoEffectsEngine: @unchecked Sendable {
         public var active = false
         public var width = 0
         public var height = 0
+
+        public init() {}
     }
 
     struct Level {
@@ -50,6 +52,7 @@ public final class VideoEffectsEngine: @unchecked Sendable {
     ]
 
     private let lock = NSLock()
+    private let processing = NSLock()
     private var _settings: VideoEffectsSettings
     private var _stats = Stats()
     /// Tests: stay at this level instead of adapting.
@@ -101,6 +104,9 @@ public final class VideoEffectsEngine: @unchecked Sendable {
     /// is on, a new buffer of the same size and pixel format when one is, and
     /// nil when this frame is let go to keep up. `timestampNs` helps it learn the frame rate.
     public func process(_ buffer: CVPixelBuffer, timestampNs: Int64? = nil) -> CVPixelBuffer? {
+        // One frame at a time, even when two capturers overlap for a moment (a call being replaced).
+        processing.lock()
+        defer { processing.unlock() }
         let settings = self.settings
         noteTimestamp(timestampNs)
         guard settings.isActive else {
