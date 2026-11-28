@@ -26,8 +26,10 @@ sync, with the call in a little floating bubble over the film.
   Surround tracks are folded down by macOS with the standard coefficients.
 - **No echo** of the film through the other person's microphone: SameSofa
   removes the film and your partner's voice from your microphone itself
-  (WebRTC's AEC3, details below). Speakers and headphones work the same way;
-  there is nothing to set. Separate film and voice volume sliders.
+  (WebRTC's AEC3, details below). On speakers, Apple's voice processing (as in
+  FaceTime) removes your partner's voice first, with the film not turned down
+  (*Settings → Audio → Echo cancellation*; new in 1.4.1). Separate film and
+  voice volume sliders.
 - **Damaged files repaired.** Films whose video timing information is missing
   (frames would jump back and forth) are fixed on the host before sharing,
   without re-encoding.
@@ -488,6 +490,31 @@ everything the speakers play:
   reference. With headphones the microphone hears none of it, the canceller
   finds nothing to remove and leaves your voice alone (simulated: 0.25 dB,
   see Tests). SameSofa does not have to guess what the sound output is.
+- **Apple's voice processing on speakers (1.4.1).** With 1.4.0, a MacBook on
+  its own speakers sent the partner's voice back to them: AEC3 removes it
+  almost completely in the simulation, not on that hardware. Since 1.4.1 the
+  call's engine runs with Apple's voice processing (`setVoiceProcessingEnabled`
+  on the engine's input and output) when the output is loudspeakers and a
+  microphone is in use. It knows the voice the engine plays and removes it,
+  tuned by Apple for the Mac's own speakers and microphones. It does not know
+  the film (AVPlayer plays outside the engine), so AEC3 still runs after it
+  with the film (and the voice) as its reference. Other sound is ducked at the
+  minimum (`voiceProcessingOtherAudioDuckingConfiguration`: no advanced
+  ducking, level `.min`) so that the film is not turned down. With headphones
+  it stays off (there is no echo to remove, and it would only colour the
+  sound). Plugging headphones in or out rebuilds the engine with it on or off.
+  If it doesn't start on some device combination, the call's sound starts at
+  once without it, and the ⓘ panel says so; if it keeps restarting the engine
+  it is switched off for the rest of the call. *Settings → Audio → Echo
+  cancellation: SameSofa only* gives 1.4.0's behaviour.
+- **In the log.** Every 10 s while the partner's voice is playing, and each
+  time the call's audio starts, a line with figures only (no device names,
+  nothing of what is said) goes to the unified log, subsystem `app.samesofa`,
+  category `echo`:
+  `log show --last 10m --predicate 'subsystem == "app.samesofa"'` shows AEC3's
+  echo reduction and delay estimate, the level of the voice played and of the
+  microphone, whether the film is in the reference, the output kind and
+  whether Apple's voice processing is on.
 - If AirPods are both output and microphone, macOS switches them to telephone
   quality; SameSofa then records from the Mac's built-in microphone instead,
   so the film keeps its full quality.
@@ -806,6 +833,20 @@ much of the talker survives):
 .build/debug/samesofa-itest --echo-sim film.wav,talker.wav     # 48 kHz stereo film, 48 kHz talker
 ```
 
+Apple's voice processing on a Mac without a microphone: a Core Audio tap of
+the Mac's own sound, made into an input device, stands in for the microphone
+(no driver; the output is muted for the test). It checks that the engine runs
+with voice processing on and off, that the film in the system's mix is not
+turned down by it, how much of the voice and of the film it removes, and that
+headphones switch it off and back on. The tap needs macOS's permission to
+record system audio (*Privacy & Security → Screen & System Audio Recording*)
+for the app the test is started from; without it the test stops after 10 s
+and says so.
+
+```sh
+.build/debug/samesofa-itest --voice-processing-test film.mp4
+```
+
 `.build/debug/samesofa-itest --audio-check 1` starts the real call audio
 engine at zero volume and reports whether it runs on that Mac and the sound
 output it found.
@@ -833,7 +874,10 @@ scripts/                  build.sh, fetch-webrtc.sh, build-apm.sh, build-ffmpeg.
   uplink; real networks will add jitter.
 - Echo cancellation with real speakers and microphones is untested (simulated
   only, see above), as is the switch to the built-in microphone with Bluetooth
-  headphones.
+  headphones. Apple's voice processing (1.4.1) has only been started on a Mac
+  without a microphone (where it can't run and the call's sound falls back
+  without it); on a MacBook it is untested so far, and so is whether it turns
+  the film down despite the minimum ducking.
 - Frame-rate matching is a request to the display: on variable-refresh displays
   (ProMotion, adaptive sync) macOS can follow it, on a display fixed at 60 Hz a
   24 fps film still alternates between two and three refreshes per frame. The
