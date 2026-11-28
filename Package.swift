@@ -43,11 +43,18 @@ let package = Package(
                 .linkedFramework("Foundation"),
             ]
         ),
+        // Camera effects: person segmentation (Vision), backgrounds and looks (Core Image).
+        // No WebRTC, so it can be tested on its own.
+        .target(
+            name: "SameSofaVideo",
+            linkerSettings: [.linkedFramework("Vision"), .linkedFramework("CoreImage"), .linkedFramework("AVFoundation")]
+        ),
         // Calls, file transfer, playback and audio. Shared by the app and the integration test.
         .target(
             name: "SameSofaKit",
             dependencies: [
                 "SameSofaCore",
+                "SameSofaVideo",
                 "CWebRTCAudioDevice",
                 "CAudioTap",
                 "CEchoCanceller",
@@ -56,13 +63,14 @@ let package = Package(
         ),
         .executableTarget(
             name: "SameSofa",
-            dependencies: ["SameSofaKit", "SameSofaCore", "WebRTC"]
+            dependencies: ["SameSofaKit", "SameSofaCore", "SameSofaVideo", "WebRTC"]
         ),
         .executableTarget(
             name: "samesofa-itest",
-            dependencies: ["SameSofaKit", "SameSofaCore", "CEchoCanceller", "CWebRTCAudioDevice", "WebRTC"]
+            dependencies: ["SameSofaKit", "SameSofaCore", "SameSofaVideo", "CEchoCanceller", "CWebRTCAudioDevice", "WebRTC"]
         ),
         .testTarget(name: "SameSofaCoreTests", dependencies: ["SameSofaCore"]),
+        .testTarget(name: "SameSofaVideoTests", dependencies: ["SameSofaVideo"]),
     ],
     swiftLanguageVersions: [.v5],
     cxxLanguageStandard: .cxx17
