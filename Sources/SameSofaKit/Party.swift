@@ -924,7 +924,9 @@ public final class Party: ObservableObject {
     private func startCall() {
         teardownCall()
         callsStarted += 1
-        let call = CallSession(role: role, audio: hub, ice: settings.ice, camera: cameraOn ? settings.camera : .none)
+        // The camera source is always given: a call that starts with the camera
+        // off can still turn it on (before 1.4 it stayed dark until the next call).
+        let call = CallSession(role: role, audio: hub, ice: settings.ice, camera: settings.camera, cameraOn: cameraOn)
         call.delegate = self
         self.call = call
         localVideoTrack = call.localVideoTrack

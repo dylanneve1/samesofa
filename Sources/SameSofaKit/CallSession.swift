@@ -75,11 +75,15 @@ public final class CallSession: NSObject, RTCPeerConnectionDelegate {
     private var hasRemoteDescription = false
     private let cameraSource: CameraSource
     public private(set) var cameraOn = true
+    private let startsWithCamera: Bool
 
-    public init(role: PeerRole, audio: AudioHub, ice: IceSettings, camera: CameraSource) {
+    /// `cameraOn` false: the camera stays off until `startCamera()` (it can
+    /// still be turned on later in this call: the source is kept).
+    public init(role: PeerRole, audio: AudioHub, ice: IceSettings, camera: CameraSource, cameraOn: Bool = true) {
         self.role = role
         self.audio = audio
         self.cameraSource = camera
+        self.startsWithCamera = cameraOn
         RTCInitializeSSL()
         factory = RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(),
                                            decoderFactory: RTCDefaultVideoDecoderFactory(),
@@ -123,11 +127,17 @@ public final class CallSession: NSObject, RTCPeerConnectionDelegate {
             for encoding in params.encodings { encoding.maxBitrateBps = 700_000; encoding.maxFramerate = 30 }
             sender.parameters = params
         }
-        startCamera()
+        if startsWithCamera {
+            startCamera()
+        } else {
+            cameraOn = false
+            videoTrack.isEnabled = false
+        }
     }
 
     public func startCamera() {
-        guard let source = videoSource else { return }
+        // Already running: turning it "on" again must not start a second capturer.
+        guard let source = videoSource, cameraCapturer == nil, syntheticCapturer == nil else { return }
         switch cameraSource {
         case .none:
             break
