@@ -58,6 +58,39 @@ sync, with the call in a little floating bubble over the film.
 *(Screenshots use a generated test film and a generated stand-in camera
 picture.)*
 
+### New in 1.4
+
+- **Resize the video bubble** by pulling any corner or edge (its shape
+  follows your partner's picture; between 160 points and 60% of the window).
+  Its size and place are kept with the window. In a room without a film your
+  own picture can be dragged to any corner and resized the same way.
+- **Camera effects, like FaceTime's**, on what you send (the wand button, or
+  E): blur your background (with a strength slider), put one of five built-in
+  backgrounds behind you (drawn in code: Lamplight, Dusk, Sea, Studio, Moss),
+  or a picture of your own; and a look: warm, cool, black & white or a light
+  touch-up. Person segmentation is Vision's
+  (`VNGeneratePersonSegmentationRequest`, on the Neural Engine), the rest Core
+  Image on the GPU; with no effect on, the camera's frames go out untouched.
+  It keeps within half a frame interval: under load it computes the person
+  mask on every second frame, then uses the faster model, then halves the
+  frame rate, and steps back up when there is room. The panel shows your
+  picture as your partner sees it and what a frame costs. Your choice is
+  remembered.
+- **macOS's own video effects** (Portrait, Studio Light, Background on macOS
+  15 and later, Center Stage) apply to SameSofa's camera: the camera format
+  is chosen among those that support them, the panel says which are on, and
+  *Video Effects…* opens the system's panel.
+- **Reactions.** The heart button (R; H sends a heart straight away): ❤️ 😂
+  😮 😢 👏 🍿 float up on both screens, over the film and the call, for three
+  seconds (in place, without moving, with Reduce Motion). With a camera that
+  can, the same panel has macOS's camera reactions (hearts, balloons,
+  fireworks, confetti…), drawn into your video by macOS so your partner sees
+  them; they can also start from hand gestures, as in FaceTime. Partners on
+  1.3 simply don't see the emoji reactions.
+- **Turning the camera on works in a call that started with it off** (it
+  used to stay dark until the next call).
+- **More keys:** C camera, E effects, R reactions, H heart, B bubble.
+
 ### New in 1.3
 
 - **Rooms without a film.** *Start a room* opens a room with nothing to
@@ -606,7 +639,8 @@ scripts/build.sh` leaves the helper out; that build can only host MP4/MOV.
 
 ```sh
 scripts/build-apm.sh                # once: the echo canceller library the package links
-swift test                          # sync engine, conversion planner, timestamp repair logic, sound routing
+swift test                          # sync engine, conversion planner, timestamp repair logic, sound routing,
+                                    # tile resizing, camera effects on synthetic frames (with timings)
 (cd server && npm ci && npm test)   # room server
 ```
 
@@ -638,6 +672,12 @@ engine (silent) instead of the synthetic one. The
 both sides pause when the guest runs dry and resume together.
 
 More modes of the same test program (each prints PASS/FAIL lines and a summary):
+`.build/debug/samesofa-itest --server ws://127.0.0.1:18787 --call-test 1`
+sends one side's picture through the camera effects (blur and the warm look,
+then off, then a built-in background) and checks that it keeps arriving at
+640x480 within the time budget, that a guest who joined with the camera off
+can turn it on (and that "on" twice is still one camera), and reactions both
+ways (only known ones, bursts capped, gone after three seconds).
 
 ```sh
 I=.build/debug/samesofa-itest; S=ws://127.0.0.1:18787
@@ -733,6 +773,7 @@ output it found.
 
 ```
 Sources/SameSofaCore      protocol messages, sync engine, clock sync, chunk map/scheduler, film conversion planner, timestamp checks, sound routing (pure Swift, unit tested)
+Sources/SameSofaVideo     camera effects: person segmentation (Vision), backgrounds and looks (Core Image), the system's video effects (unit tested)
 Sources/SameSofaKit       WebRTC call, data channels, file sender/receiver, playback controller, audio engine, FFmpeg helper runner
 Sources/SameSofa          the SwiftUI app
 Sources/samesofa-itest    end-to-end test runner
@@ -766,7 +807,12 @@ scripts/                  build.sh, fetch-webrtc.sh, build-apm.sh, build-ffmpeg.
   equal to decode time); other kinds of damaged timing fall back to
   re-encoding the picture.
 - The real camera path (`RTCCameraVideoCapturer`) is untested here (no camera on
-  the build machine); tests and screenshots use a synthetic camera.
+  the build machine); tests and screenshots use a synthetic camera (a cartoon
+  person, which Vision's segmentation recognises well enough to show the
+  effects). So are macOS's own video effects and camera reactions with SameSofa:
+  they need a real camera; only the code paths that report them and open the
+  system panel ran here. Effect timings were measured on an M1 Mac mini with
+  synthetic 640x480 frames.
 - The film transfer and the video call share the host's upload. On a slow
   uplink the call video is capped at 700 kbit/s, but a large file transfer can
   still make the call choppier until the guest has enough buffered.
