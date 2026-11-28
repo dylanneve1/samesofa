@@ -151,6 +151,8 @@ public enum ControlMessage: Codable, Equatable, Sendable {
     case nextIn(seconds: Double, name: String)
     /// Either side: not now.
     case nextCancel
+    // Since 1.4: remembering each other (Pairing.swift). Older apps ignore it.
+    case pair(PairMessage)
 
     /// 1: SameSofa 1.0 to 1.2.0. 2: 1.2.1 (reconnecting in the same room,
     /// seeks that drop queued chunks). 3: 1.3 (rooms without a film, changing
