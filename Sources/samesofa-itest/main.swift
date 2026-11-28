@@ -84,6 +84,11 @@ if let list = args["resume-test"], let server = args["server"].flatMap(URL.init(
     RoomSuite(server: server).runResume(filmA: films[0], filmB: films[1], rewrapped: films[2], converted: films[3])
 }
 
+// Camera effects on what one side sends, the camera turned on mid-call, reactions (1.4).
+if args["call-test"] != nil, let server = args["server"].flatMap(URL.init(string:)) {
+    RoomSuite(server: server).runCallExtras()
+}
+
 if let list = args["next-test"], let server = args["server"].flatMap(URL.init(string:)) {
     let films = list.split(separator: ",").map { URL(fileURLWithPath: String($0)) }
     guard films.count == 2 else { print("usage: --next-test short.mp4,b.mp4"); exit(2) }
