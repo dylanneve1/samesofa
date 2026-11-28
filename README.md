@@ -58,6 +58,25 @@ sync, with the call in a little floating bubble over the film.
 *(Screenshots use a generated test film and a generated stand-in camera
 picture.)*
 
+### New in 1.4
+
+- **Remember each other.** In a call, either of you can choose *Remember
+  each other*; the other one is asked, and from then on your two Macs know
+  each other. The first screen shows "● Sam is online" whenever your partner
+  has SameSofa open, with a *Call Sam* button.
+- **Joining by itself.** When both of you have SameSofa open, a call starts
+  by itself after a five-second countdown that either of you can cancel
+  (*Settings ▸ Partner ▸ Join automatically…*, on by default). It happens once
+  per opening of the app: after you leave a call nothing starts again until
+  one of you presses *Call* or reopens SameSofa. Camera and microphone start
+  as you last left them, and the countdown says so.
+- **Nothing personal on the server.** Each Mac makes a key pair when it pairs
+  (the private key stays in your Keychain); the two public keys and the names
+  you go by are swapped over the call's encrypted connection. The room server
+  only sees the two public keys, a hash of them and a signature, never a name
+  (see [The room server](#the-room-server)). *Settings ▸ Partner ▸ Unpair*
+  forgets both sides.
+
 ### New in 1.3
 
 - **Rooms without a film.** *Start a room* opens a room with nothing to
@@ -460,7 +479,7 @@ Limits, honestly:
 
 ### The room server
 
-`server/` is ~150 lines of Node with one dependency (`ws`). It:
+`server/` is ~350 lines of Node with one dependency (`ws`). It:
 
 - creates a room with a random 6-character code (no `0/O/1/I/L`, so codes
   survive being read out), lets exactly one guest join, and relays WebRTC
@@ -473,6 +492,28 @@ Limits, honestly:
 Once the two Macs are connected, the room server is no longer needed for that
 session.
 
+Since 1.4 it also tells two paired Macs when the other one is open
+(`server/presence.js`). Older apps never send these messages, and everything
+above is unchanged.
+
+- Each Mac holds an Ed25519 key made when it paired. The pair ID is
+  SHA-256(`samesofa-pair-v1` ‖ lower public key ‖ higher public key), worked
+  out by the server itself from the two keys.
+- To be online, a Mac asks for a challenge (`presence-hello` →
+  `presence-challenge` with a random single-use nonce) and answers
+  `presence-online` with its public key, its partner's public key, a random
+  per-launch session string and an Ed25519 signature over
+  `samesofa-presence-v1\n<pair ID>\n<nonce>`. A wrong signature, a replayed
+  one, a key paired with itself or a pair ID that doesn't match the keys is
+  refused; five refusals close the connection. So nobody can be online for a
+  pair without one of its two private keys, and nobody else (with or without
+  the pair ID) learns whether the two are online.
+- The partner is told `partner-online` / `partner-offline`; the two can pass
+  small notes to each other (`presence-relay`, at most 2 KB, 30 a minute) to
+  agree on a call and hand over the room code. Nothing reaches anyone outside
+  the pair. `presence-offline` goes offline without closing the connection.
+- At most 10 000 pairs online at once; nothing is kept on disk or logged.
+
 ---
 
 ## Privacy
@@ -483,6 +524,8 @@ session.
 - The **room server** you run sees: the room code, the two IP addresses that
   connect to it, and the WebRTC connection descriptions it relays (which include
   your network addresses). It keeps none of this beyond the open room in memory.
+  For Macs that remember each other it also sees, while the app is open, two
+  random public keys and when each is connected; never your names.
 - **STUN** servers (by default Google's and Cloudflare's public ones) see your
   public IP address so your Mac can learn it. If you configure a **TURN** relay,
   that relay carries your encrypted traffic but cannot decrypt it.
@@ -647,6 +690,7 @@ $I --server $S --film big.mp4 --throttle 1000000 --control-latency 1 # pause/pla
 $I --server $S --room-test a.mp4,b.mp4           # 1.3: a room without a film, film A, change to B mid-transfer, close, A again (resumed)
 $I --server $S --resume-test a.mp4,b.mp4,rewrapped.mkv,converted.mkv   # resuming across relaunches, converted films, a damaged copy, the size limit
 $I --server $S --next-test short.mp4,b.mp4       # up next: sent ahead while the short film plays, the card at its end, auto-advance, cancel
+$I --server $S --pair-test 1                     # 1.4: pair in a call, presence, a call by itself after a relaunch, Call, Cancel, a stranger and forged presence refused, unpair
 $I --server $S --film big.mp4 --throttle 1000000 --control-stress 500  # 500 commands from both sides under a saturated upload; none may be lost
 SAMESOFA_TEST_CONTROL_DELAY_MS=40 $I --server $S --film test.mp4 --tie-stress 100   # both press at the same moment (40 ms apart in network terms)
 $I --server $S --film big.mp4 --clock-only 1     # clock offset while the film saturates the link (run it in a loop)
