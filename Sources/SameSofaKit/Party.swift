@@ -1330,18 +1330,8 @@ public final class Party: ObservableObject {
     /// How long a reaction stays on screen (s).
     public static let reactionLifetime = 3.2
 
-    /// The real camera in use, if any (for the system's camera reactions and video effects).
+    /// The real camera in use, if any (for the system's video effects).
     public var cameraDevice: AVCaptureDevice? { call?.cameraDevice }
-
-    /// One of the system's camera reactions (macOS 14+): macOS draws it into
-    /// the camera picture, so the partner sees it in the video. False when this camera can't.
-    @discardableResult
-    public func performCameraReaction(_ reaction: CameraReaction) -> Bool {
-        guard let device = cameraDevice, device.canPerformReactionEffects,
-              device.availableReactionTypes.contains(reaction.systemType) else { return false }
-        device.performEffect(for: reaction.systemType)
-        return true
-    }
 
     private func sendMediaState() {
         control?.send(.mediaState(cameraOn: cameraOn, micOn: micOn))

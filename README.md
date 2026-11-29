@@ -82,13 +82,13 @@ picture.)*
   15 and later, Center Stage) apply to SameSofa's camera: the camera format
   is chosen among those that support them, the panel says which are on, and
   *Video Effects…* opens the system's panel.
-- **Reactions.** The heart button (R; H sends a heart straight away): ❤️ 😂
-  😮 😢 👏 🍿 float up on both screens, over the film and the call, for three
-  seconds (in place, without moving, with Reduce Motion). With a camera that
-  can, the same panel has macOS's camera reactions (hearts, balloons,
-  fireworks, confetti…), drawn into your video by macOS so your partner sees
-  them; they can also start from hand gestures, as in FaceTime. Partners on
-  1.3 simply don't see the emoji reactions.
+- **Reactions.** The heart button (R; H sends a heart straight away) opens
+  one row, ❤️ 😂 😮 😢 👏 🍿: a tap sends one and closes the row. It floats up
+  on both screens, over the film and the call, for three seconds (in place,
+  without moving, with Reduce Motion). macOS's camera reactions (hearts,
+  balloons, fireworks, confetti…) are not in that row: with a camera that can,
+  they start from hand gestures, as in FaceTime, and macOS draws them into your
+  video. Partners on 1.3 simply don't see the emoji reactions.
 - **Turning the camera on works in a call that started with it off** (it
   used to stay dark until the next call).
 - **More keys:** C camera, E effects, R reactions, H heart, B bubble.

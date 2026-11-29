@@ -125,7 +125,11 @@ struct PartyView: View {
     @State private var hadFilm = false
     @State private var showQueue = LaunchOptions.shared.show == "queue"
 
-    private var showChrome: Bool { !filmOnScreen || controlsVisible || !playback.intendsToPlay || showQuality }
+    private var showChrome: Bool {
+        // An open panel keeps its button (and the pointer) on screen.
+        !filmOnScreen || controlsVisible || !playback.intendsToPlay || showQuality
+            || model.reactionsPanelShown || model.effectsPanelShown
+    }
 
     private func poke() {
         lastActivity = Date()
