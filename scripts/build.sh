@@ -16,7 +16,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-VERSION=${SAMESOFA_VERSION:-1.4.1}
+VERSION=${SAMESOFA_VERSION:-1.4.2}
 BUILD_NUMBER=${SAMESOFA_BUILD_NUMBER:-1}
 SERVER_URL=${SAMESOFA_SERVER_URL:-}
 # Where the source code lives, for the About box (optional).
@@ -116,13 +116,17 @@ if [ -n "$HAS_RELAY" ]; then echo "TURN relay: baked in as the default (address,
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 IDENTITY=${SAMESOFA_SIGN_IDENTITY:-}
+# Apple's timestamp service only serves Apple-issued certificates; a stable self-signed
+# identity (kept on the build Mac) signs without one. Same identity on every build = the
+# Keychain keeps trusting the app across updates (no password prompt after each update).
+TS=--timestamp; case "$IDENTITY" in *"Developer ID"*) ;; ?*) TS= ;; esac
 if [ -n "$IDENTITY" ]; then
   echo "Signing with $IDENTITY (hardened runtime, not notarized)"
-  codesign --force --timestamp --options runtime --sign "$IDENTITY" "$APP/Contents/Frameworks/WebRTC.framework"
+  codesign --force $TS --options runtime --sign "$IDENTITY" "$APP/Contents/Frameworks/WebRTC.framework"
   for f in "$APP/Contents/Frameworks/"*.dylib "$APP/Contents/Helpers/"*; do
-    [ -e "$f" ] && codesign --force --timestamp --options runtime --sign "$IDENTITY" "$f"
+    [ -e "$f" ] && codesign --force $TS --options runtime --sign "$IDENTITY" "$f"
   done
-  codesign --force --timestamp --options runtime --entitlements Resources/SameSofa.entitlements --sign "$IDENTITY" "$APP"
+  codesign --force $TS --options runtime --entitlements Resources/SameSofa.entitlements --sign "$IDENTITY" "$APP"
 else
   echo "No signing identity: ad-hoc signing"
   codesign --force --sign - "$APP/Contents/Frameworks/WebRTC.framework"
