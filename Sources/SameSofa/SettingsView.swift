@@ -1,13 +1,39 @@
+import SameSofaCore
 import SameSofaKit
 import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var settings: AppSettings
+    /// The Mac's microphones, read when the settings open.
+    @State private var microphones: [AudioDeviceInfo] = AudioDevices.inputs().filter { !$0.uid.isEmpty }
 
     var body: some View {
         Form {
             Section {
-                Text("The film always plays untouched, at full quality, through speakers or headphones. SameSofa removes the film and your partner's voice from your microphone so they hear no echo; there is nothing to set.")
+                Text("The film always plays untouched, at full quality, through speakers or headphones. SameSofa removes the film and your partner's voice from your microphone so they hear no echo.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Picker("Microphone", selection: $settings.microphoneChoice) {
+                    Text("Automatic (prefer built-in with Bluetooth headphones)").tag(MicrophoneChoice.automatic)
+                    Text("System default").tag(MicrophoneChoice.systemDefault)
+                    let devices = microphones
+                    if !devices.isEmpty { Divider() }
+                    ForEach(devices, id: \.uid) { device in
+                        Text(device.name).tag(MicrophoneChoice.device(uid: device.uid))
+                    }
+                    if case .device(let uid) = settings.microphoneChoice, !devices.contains(where: { $0.uid == uid }) {
+                        Text("A microphone that isn't connected (automatic until it is)").tag(settings.microphoneChoice)
+                    }
+                }
+                .help("Applies at once, in a call too. The system's default microphone is not changed.")
+                .onAppear { microphones = AudioDevices.inputs().filter { !$0.uid.isEmpty } }
+                Text("Automatic records from the Mac's built-in microphone when your Bluetooth headphones' own microphone is the default: using it would switch the headphones to their telephone mode, in which the film sounds poor and the microphone often doesn't work. The system's default microphone is never changed.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Picker("Echo cancellation", selection: $settings.echoCancellation) {
+                    Text("Apple voice processing (recommended)").tag(EchoCancellationMode.appleVoiceProcessing)
+                    Text("SameSofa only").tag(EchoCancellationMode.sameSofaOnly)
+                }
+                .help("Applies at once, in a call too")
+                Text("On speakers, Apple's voice processing (as in FaceTime) removes your partner's voice from your microphone, and SameSofa then removes the film; the film is not turned down. With headphones it isn't needed and stays off. SameSofa only uses SameSofa's own echo canceller for both, as in 1.4.0; choose it if your partner's voice sounds wrong with Apple's.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Spatial audio", selection: $settings.systemSpatialAudio) {
                     Text("Off").tag(false)

@@ -38,6 +38,9 @@ enum AudioThreadTests {
         static let voiceSample: Int16 = 8192
         /// Play digital silence instead (for tests with a real output).
         var silent = false
+        /// Play a voice-like test signal (a 220 Hz tone with harmonics, rising and falling twice a second) instead of a constant.
+        var voiceLike = false
+        private var phase = 0.0, envelope = 0.0
         let state = OSAllocatedUnfairLock(initialState: State())
 
         struct State {
@@ -65,6 +68,16 @@ enum AudioThreadTests {
 
         lazy var getPlayoutData: RTCAudioDeviceGetPlayoutDataBlock = { [unowned self] _, _, _, frames, data in
             guard let samples = data.pointee.mBuffers.mData?.assumingMemoryBound(to: Int16.self) else { return noErr }
+            if self.voiceLike, !self.silent {
+                for i in 0..<Int(frames) {
+                    let level = 0.5 + 0.5 * sin(self.envelope)
+                    let v = 0.25 * level * (sin(self.phase) + 0.5 * sin(2 * self.phase) + 0.25 * sin(3 * self.phase))
+                    samples[i] = Int16(v * 32767)
+                    self.phase += 2 * Double.pi * 220 / 48_000
+                    self.envelope += 2 * Double.pi * 2 / 48_000
+                }
+                return noErr
+            }
             let value = self.silent ? 0 : FakeCall.voiceSample
             for i in 0..<Int(frames) { samples[i] = value }
             return noErr
@@ -278,11 +291,11 @@ enum AudioThreadTests {
     }
 
     /// A second sound output that plays through `device`: making it the default is a real change of output device.
-    static func createAggregate(playingThrough device: AudioDeviceID) -> AudioDeviceID? {
+    static func createAggregate(playingThrough device: AudioDeviceID, name: String = "SameSofa test output") -> AudioDeviceID? {
         guard let uid = deviceUID(device) else { return nil }
         let description: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "SameSofa test output",
-            kAudioAggregateDeviceUIDKey: "samesofa-test-output-\(getpid())",
+            kAudioAggregateDeviceNameKey: name,
+            kAudioAggregateDeviceUIDKey: "samesofa-test-output-\(getpid())-\(name.hashValue & 0xffff)",
             kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: uid]],
             kAudioAggregateDeviceMasterSubDeviceKey: uid,
             kAudioAggregateDeviceIsPrivateKey: 0,
@@ -362,6 +375,55 @@ enum AudioThreadTests {
         let afterSeeks = listen(1.5)
         check("after six seeks the reference is never read later than the film's clock", hub.filmReferenceTrim <= 0.0401 && afterSeeks > 0,
               "trim \(Int(hub.filmReferenceTrim * 1000)) ms (lead 40 ms; 1.2.0 let it grow to 200), asked for sound not yet arrived \(hub.filmReferenceLate) times")
+
+        // The echo cancellation setting, switched under a running film and call.
+        let referenceBefore = listen(2)
+        hub.echoCancellation = .sameSofaOnly
+        spin(1)
+        let only = hub.diagnostics()
+        check("SameSofa only: the engine runs, Apple voice processing off", only.engineRunning && hub.engineError == nil && only.voiceProcessingOff)
+        hub.echoCancellation = .appleVoiceProcessing
+        spin(1)
+        let apple = hub.diagnostics()
+        let referenceAfter = listen(2)
+        print("INFO output \(hub.outputRoute.kind.rawValue), microphone \(hub.microphoneState), voice processing expected \(apple.voiceProcessingExpected), on \(apple.voiceProcessingOn), ducking \(apple.otherAudioDucking ?? "none")")
+        check("Apple voice processing (the standard setting): the engine runs, voice processing on exactly when the output is speakers and a microphone is in use",
+              apple.engineRunning && hub.engineError == nil && apple.voiceProcessingOn == apple.voiceProcessingExpected
+                && (apple.voiceProcessingOff || apple.otherAudioDucking == "min"),
+              "on: \(apple.voiceProcessingOn), expected: \(apple.voiceProcessingExpected)")
+        check("the film's sound keeps reaching the echo reference across the switch", referenceBefore > 0 && referenceAfter > 0 && playback.player.rate == 1,
+              String(format: "reference energy %.1f before, %.1f after", referenceBefore, referenceAfter))
+        // Voice processing that cannot start (here: on a Mac without a microphone) must not take the call's sound down.
+        hub.forceVoiceProcessingForTesting = true
+        hub.simulateDeviceChange()
+        spin(1.5)
+        let forced = hub.diagnostics()
+        if hub.microphoneState == .noDevice {
+            check("voice processing that cannot start (no microphone here): the call's audio runs without it, in the same attempt",
+                  forced.engineRunning && hub.engineError == nil && forced.voiceProcessingOff && hub.voiceProcessingProblem != nil,
+                  "problem: \(hub.voiceProcessingProblem ?? "none")")
+        } else {
+            check("voice processing forced on with this microphone: the engine runs with it, other sound ducked at the minimum",
+                  forced.engineRunning && hub.engineError == nil && forced.voiceProcessingOn && forced.otherAudioDucking == "min",
+                  "on \(forced.voiceProcessingOn), ducking \(forced.otherAudioDucking ?? "none"), problem \(hub.voiceProcessingProblem ?? "none")")
+        }
+        hub.forceVoiceProcessingForTesting = false
+        hub.echoCancellation = .sameSofaOnly
+        hub.echoCancellation = .appleVoiceProcessing
+        spin(1)
+        check("and back to normal", hub.diagnostics().engineRunning && hub.engineError == nil)
+        // The microphone choice, changed under a running film and call: the engine is rebuilt and runs.
+        let rebuildsBefore = hub.engineRestarts
+        for choice in [MicrophoneChoice.systemDefault, .device(uid: "a-microphone-that-is-not-here"), .automatic] {
+            hub.microphoneChoice = choice
+            spin(1)
+        }
+        check("microphone choice changed three times: the engine rebuilt each time and runs (\(hub.microphoneState))",
+              hub.diagnostics().engineRunning && hub.engineError == nil && hub.engineRestarts - rebuildsBefore == 3,
+              "\(hub.engineRestarts - rebuildsBefore) rebuilds")
+        // The echo canceller's log line (unified log, subsystem app.samesofa, category echo), whatever the microphone.
+        hub.logEchoFiguresForTesting()
+        print("INFO wrote the echo canceller line to the unified log (log show --predicate 'subsystem == \"app.samesofa\"')")
 
         if realSwitch {
             guard let original = AudioDevices.defaultOutput(), let aggregate = createAggregate(playingThrough: original.id) else {

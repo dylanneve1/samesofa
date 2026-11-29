@@ -23,6 +23,15 @@ private enum AudioObject {
         return name.takeRetainedValue() as String
     }
 
+    static func uid(_ object: AudioObjectID) -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var uid: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &uid) == noErr, let uid else { return nil }
+        return uid.takeRetainedValue() as String
+    }
+
     static func streamCount(_ object: AudioObjectID, scope: AudioObjectPropertyScope) -> Int {
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: scope, mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
@@ -92,6 +101,8 @@ public struct AudioDeviceInfo: Equatable, Sendable {
     public var sampleRate: Double
     /// Channels in this direction.
     public var channels: Int
+    /// Core Audio's unique ID of the device (stays the same across reconnects).
+    public var uid = ""
 
     /// "built-in, 48000 Hz, 3 channels": no device names (they can contain a person's name).
     public var summary: String {
@@ -115,7 +126,7 @@ public enum AudioDevices {
     static func info(_ device: AudioDeviceID, scope: AudioObjectPropertyScope) -> AudioDeviceInfo {
         AudioDeviceInfo(id: device, name: AudioObject.name(device) ?? "Unknown device", transport: transportKind(AudioObject.transport(device)),
                         sampleRate: AudioObject.value(device, kAudioDevicePropertyNominalSampleRate, default: Float64(0)) ?? 0,
-                        channels: channelCount(device, scope: scope))
+                        channels: channelCount(device, scope: scope), uid: AudioObject.uid(device) ?? "")
     }
 
     public static func defaultOutput() -> AudioDeviceInfo? {
@@ -141,10 +152,13 @@ public enum AudioDevices {
     /// Bluetooth headset's microphone is passed over for a built-in one.
     /// Using the headset's own microphone switches it to its telephone
     /// mode, and the film then plays in telephone quality.
-    public static func preferredInput() -> AudioDeviceInfo? {
-        guard let current = defaultInput() else { return nil }
-        guard current.transport == .bluetooth else { return current }
-        return inputs().first { $0.transport == .builtIn } ?? current
+    public static func preferredInput(_ choice: MicrophoneChoice = .automatic) -> AudioDeviceInfo? {
+        let current = defaultInput(), all = inputs()
+        func candidate(_ info: AudioDeviceInfo) -> MicrophoneChoice.Candidate {
+            .init(id: info.id, uid: info.uid, transport: info.transport, channels: info.channels)
+        }
+        guard let picked = choice.pick(systemDefault: current.map(candidate), all: all.map(candidate)) else { return nil }
+        return all.first { $0.id == picked.id } ?? current
     }
 
     /// Makes `device` the system's default microphone or sound output (tests only).
@@ -165,9 +179,9 @@ struct AudioDeviceSignature: Equatable {
     var inputRate = 0.0
     var inputChannels = 0
 
-    static func current(pinnedInput: AudioDeviceID? = nil) -> AudioDeviceSignature {
+    static func current(pinnedInput: AudioDeviceID? = nil, choice: MicrophoneChoice = .automatic) -> AudioDeviceSignature {
         var signature = AudioDeviceSignature(output: AudioObject.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice))
-        let input = pinnedInput.map { AudioDevices.info($0, scope: kAudioDevicePropertyScopeInput) } ?? AudioDevices.preferredInput()
+        let input = pinnedInput.map { AudioDevices.info($0, scope: kAudioDevicePropertyScopeInput) } ?? AudioDevices.preferredInput(choice)
         if let input, input.channels > 0 {
             signature.input = input.id
             signature.inputRate = input.sampleRate
@@ -189,7 +203,28 @@ enum InputDevice {
         let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
                                           &wanted, UInt32(MemoryLayout<AudioDeviceID>.size))
         if status != noErr { NSLog("SameSofa: could not select the microphone (\(status)); using the default one") }
-        return status == noErr
+        return status == noErr && current(of: input) == device
+    }
+
+    /// The device the input node records from.
+    static func current(of input: AVAudioInputNode) -> AudioDeviceID? {
+        guard let unit = input.audioUnit else { return nil }
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, &size) == noErr else { return nil }
+        return device
+    }
+
+    /// The format to connect the input node with, once its device is chosen: the
+    /// device's own rate and channel count (the hardware side of the node).
+    /// The node's output side can still show the previous device's format
+    /// right after a change of device (a Bluetooth headset's 16 or 24 kHz
+    /// against the built-in microphone's 48 kHz); connecting with that raises
+    /// AVAudioEngineGraph's "required condition is false".
+    static func connectionFormat(for input: AVAudioInputNode) -> AVAudioFormat? {
+        let hardware = input.inputFormat(forBus: 0)
+        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return nil }
+        return AVAudioFormat(standardFormatWithSampleRate: hardware.sampleRate, channels: hardware.channelCount)
     }
 
     /// Name of the default microphone, for the quality readout.

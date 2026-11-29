@@ -179,45 +179,31 @@ enum EffectThumbnails {
 
 // MARK: Reactions
 
-/// The heart button (R): a few emoji that float up on both screens, and the
-/// system's camera reactions (drawn into your video by macOS) when this camera can do them.
+/// The heart button (R): one row of six emoji and nothing else. A tap sends
+/// one, which floats up on both screens, and closes the row.
+///
+/// Keep it that small and of a fixed size: wrapping text in a popover with no
+/// set width made it about a thousand points tall, mostly off the screen.
 struct ReactionsPanel: View {
     @ObservedObject var party: Party
     let done: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                ForEach(Party.reactionEmoji, id: \.self) { emoji in
-                    Button { party.sendReaction(emoji) } label: {
-                        Text(emoji).font(.system(size: 28)).frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(CircleButtonStyle())
-                    .help(emoji == "❤️" ? "Send a heart (H)" : "Send \(emoji)")
-                    .accessibilityLabel("Send \(emoji)")
+        HStack(spacing: 6) {
+            ForEach(Party.reactionEmoji, id: \.self) { emoji in
+                Button {
+                    party.sendReaction(emoji)
+                    done()
+                } label: {
+                    Text(emoji).font(.system(size: 28)).frame(width: 44, height: 44)
                 }
-            }
-            if let device = party.cameraDevice, device.canPerformReactionEffects {
-                Divider().overlay(Color.white.opacity(0.12))
-                Text("IN YOUR VIDEO").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).tracking(0.6)
-                HStack(spacing: 6) {
-                    ForEach(CameraReaction.allCases.filter { device.availableReactionTypes.contains($0.systemType) }) { reaction in
-                        Button {
-                            party.performCameraReaction(reaction)
-                            done()
-                        } label: {
-                            Image(systemName: reaction.symbol).font(.system(size: 17)).frame(width: 38, height: 38)
-                        }
-                        .buttonStyle(CircleButtonStyle())
-                        .help("\(reaction.name), drawn into your video by macOS")
-                        .accessibilityLabel(reaction.name)
-                    }
-                }
-                Text("macOS can also start these from hand gestures (Video Effects ▸ Reactions).")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .buttonStyle(CircleButtonStyle())
+                .help(emoji == "❤️" ? "Send a heart (H)" : "Send \(emoji)")
+                .accessibilityLabel("Send \(emoji)")
             }
         }
-        .padding(16)
+        .padding(10)
+        .fixedSize()
     }
 }
 

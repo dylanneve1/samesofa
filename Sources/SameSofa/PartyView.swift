@@ -125,7 +125,11 @@ struct PartyView: View {
     @State private var hadFilm = false
     @State private var showQueue = LaunchOptions.shared.show == "queue"
 
-    private var showChrome: Bool { !filmOnScreen || controlsVisible || !playback.intendsToPlay || showQuality }
+    private var showChrome: Bool {
+        // An open panel keeps its button (and the pointer) on screen.
+        !filmOnScreen || controlsVisible || !playback.intendsToPlay || showQuality
+            || model.reactionsPanelShown || model.effectsPanelShown
+    }
 
     private func poke() {
         lastActivity = Date()
@@ -876,11 +880,15 @@ struct QualityView: View {
                 } else {
                     row("Microphone", party.phase != .together ? "Not in use (no call)"
                             : !party.micOn ? "Muted"
+                            : hub.voiceProcessingActive
+                                ? (hub.cancelsFilmEcho ? "Apple voice processing removes your partner's voice, SameSofa removes the film"
+                                   : "Apple voice processing removes your partner's voice")
                             : hub.cancelsFilmEcho ? "Echo cancellation removes the film and your partner's voice"
                             : "Echo cancellation removes your partner's voice",
-                        party.phase == .together && party.micOn && !hub.cancelsFilmEcho
+                        (party.phase == .together ? hub.voiceProcessingProblem.map { "Apple voice processing is off: \($0); SameSofa's own echo canceller is used. " } ?? "" : "")
+                        + (party.phase == .together && party.micOn && !hub.cancelsFilmEcho
                             ? (playback.systemSpatialAudio ? "With the system's spatial audio the film can't be removed from the microphone: use headphones."
-                               : "No film is playing.") : "")
+                               : "No film is playing.") : ""))
                 }
             }
             row("Display", display.0, display.1)

@@ -24,6 +24,10 @@ public struct PartySettings {
     public var audioMode: AudioMode
     /// Leave spatial audio to the system instead of playing a plain downmix.
     public var systemSpatialAudio = false
+    /// Apple's voice processing on loudspeakers, or SameSofa's echo canceller only.
+    public var echoCancellation = EchoCancellationMode.standard
+    /// Which microphone the call records from.
+    public var microphoneChoice = MicrophoneChoice.standard
     public var camera: CameraSource
     /// Camera effects applied to what this side sends (kept across reconnects; nil: none).
     public var videoEffects: VideoEffectsEngine?
@@ -252,6 +256,8 @@ public final class Party: ObservableObject {
         self.role = role
         self.settings = settings
         hub = AudioHub(mode: settings.audioMode)
+        hub.echoCancellation = settings.echoCancellation
+        hub.microphoneChoice = settings.microphoneChoice
         playback = PlaybackController(role: role, hub: hub)
         hub.onRouteChange = { [weak self] in
             self?.playback.soundOutputChanged()
@@ -1324,18 +1330,8 @@ public final class Party: ObservableObject {
     /// How long a reaction stays on screen (s).
     public static let reactionLifetime = 3.2
 
-    /// The real camera in use, if any (for the system's camera reactions and video effects).
+    /// The real camera in use, if any (for the system's video effects).
     public var cameraDevice: AVCaptureDevice? { call?.cameraDevice }
-
-    /// One of the system's camera reactions (macOS 14+): macOS draws it into
-    /// the camera picture, so the partner sees it in the video. False when this camera can't.
-    @discardableResult
-    public func performCameraReaction(_ reaction: CameraReaction) -> Bool {
-        guard let device = cameraDevice, device.canPerformReactionEffects,
-              device.availableReactionTypes.contains(reaction.systemType) else { return false }
-        device.performEffect(for: reaction.systemType)
-        return true
-    }
 
     private func sendMediaState() {
         control?.send(.mediaState(cameraOn: cameraOn, micOn: micOn))

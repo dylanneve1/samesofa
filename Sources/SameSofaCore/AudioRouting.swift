@@ -14,6 +14,91 @@ public enum OutputKind: String, Sendable {
     case headphones
 }
 
+/// How the microphone is cleaned of what this Mac's speakers play.
+public enum EchoCancellationMode: String, CaseIterable, Sendable {
+    /// Apple's voice processing (as in FaceTime) on the call's own sound when
+    /// the output is loudspeakers, then SameSofa's canceller (WebRTC AEC3)
+    /// for the film and whatever voice processing leaves behind.
+    case appleVoiceProcessing
+    /// SameSofa's canceller only (as in 1.4.0).
+    case sameSofaOnly
+
+    public static let standard = EchoCancellationMode.appleVoiceProcessing
+
+    /// Reads a stored setting; anything unknown is the standard choice.
+    public init(stored: String?) {
+        self = stored.flatMap(EchoCancellationMode.init(rawValue:)) ?? .standard
+    }
+
+    /// Whether Apple's voice processing runs for this output and microphone.
+    /// Headphones: the microphone hears no voice to remove, and voice
+    /// processing would only colour the microphone and the call's sound.
+    public func usesVoiceProcessing(output: OutputKind, microphone: Bool) -> Bool {
+        self == .appleVoiceProcessing && output == .speakers && microphone
+    }
+}
+
+/// Which microphone a call records from. The system's default is never changed.
+public enum MicrophoneChoice: Equatable, Hashable, Sendable {
+    /// The default microphone, except that a Bluetooth headset's microphone
+    /// is passed over for a built-in one: recording from the headset switches
+    /// it to its telephone mode (HFP), in which the film sounds poor and the
+    /// microphone often doesn't work at all.
+    case automatic
+    /// Whatever macOS's default input is.
+    case systemDefault
+    /// This device (Core Audio UID); when it isn't there, automatic.
+    case device(uid: String)
+
+    public static let standard = MicrophoneChoice.automatic
+
+    public init(stored: String?) {
+        switch stored {
+        case "system": self = .systemDefault
+        case let value? where value.hasPrefix("uid:") && value.count > 4: self = .device(uid: String(value.dropFirst(4)))
+        default: self = .automatic
+        }
+    }
+
+    public var stored: String {
+        switch self {
+        case .automatic: return "automatic"
+        case .systemDefault: return "system"
+        case .device(let uid): return "uid:" + uid
+        }
+    }
+
+    /// A microphone as far as the choice is concerned.
+    public struct Candidate: Equatable, Sendable {
+        public var id: UInt32
+        public var uid: String
+        public var transport: OutputRoute.Transport
+        public var channels: Int
+        public init(id: UInt32, uid: String, transport: OutputRoute.Transport, channels: Int) {
+            self.id = id
+            self.uid = uid
+            self.transport = transport
+            self.channels = channels
+        }
+    }
+
+    /// The microphone to record from, given the system's default and every device that can record.
+    public func pick(systemDefault current: Candidate?, all: [Candidate]) -> Candidate? {
+        let usable = all.filter { $0.channels > 0 }
+        switch self {
+        case .systemDefault:
+            return current.flatMap { $0.channels > 0 ? $0 : nil }
+        case .device(let uid):
+            if let chosen = usable.first(where: { $0.uid == uid }) { return chosen }
+            return MicrophoneChoice.automatic.pick(systemDefault: current, all: all)
+        case .automatic:
+            guard let current, current.channels > 0 else { return usable.first { $0.transport == .builtIn } }
+            guard current.transport == .bluetooth else { return current }
+            return usable.first { $0.transport == .builtIn } ?? current
+        }
+    }
+}
+
 /// The current sound output, as Core Audio describes it.
 public struct OutputRoute: Equatable, Sendable {
     public enum Transport: String, Sendable {
