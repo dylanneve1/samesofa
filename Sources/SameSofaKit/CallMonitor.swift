@@ -109,14 +109,14 @@ public final class CallMonitor: ObservableObject {
         let playback = party.playback
         var r = readout
         let playing = playback.isLoaded && playback.intendsToPlay && !playback.isHeld
-        r.timelineOffsetMs = playing ? (playback.currentTime - playback.engine.targetPosition(at: playback.sharedNow)) * 1000 : nil
+        r.timelineOffsetMs = playing ? (playback.currentTime - playback.engine.outputLatency - playback.engine.targetPosition(at: playback.sharedNow)) * 1000 : nil
         r.clockRoundTripMs = party.clockRoundTrip > 0 ? party.clockRoundTrip * 1000 : nil
         r.partnerOffsetMs = nil
         if playing, party.role == .guest, let remote = playback.remoteActual {
             let age = playback.sharedNow - remote.sharedTime
             if age >= 0, age < 3 {
                 let partnerNow = remote.position + age + party.clockRoundTrip / 2
-                r.partnerOffsetMs = (playback.currentTime - partnerNow) * 1000
+                r.partnerOffsetMs = (playback.currentTime - playback.engine.outputLatency - partnerNow) * 1000
             }
         }
         r.transferFraction = party.sharedFilm == nil ? 1 : party.transferFraction

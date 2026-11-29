@@ -492,13 +492,39 @@ Both apps run the same `SyncEngine` (in `Sources/SameSofaCore`, unit tested):
 - Play is scheduled ~0.35 s in the future and started with
   `AVPlayer.setRate(_:time:atHostTime:)` so both start on the same instant.
 - Every half second the guest compares its player with the timeline: gaps under
-  60 ms are ignored; up to 0.35 s its playback speed is nudged by 0.2 to 1 %
+  35 ms are ignored; up to 0.25 s its playback speed is nudged by 0.2 to 1 %
   (plain resampling, at most a sixth of a semitone, so it cannot be heard)
-  until the gap is closed; beyond that it seeks.
+  until the gap is under 10 ms; beyond that it restarts precisely in step.
+  (Before 1.5.2: 60 ms, 0.35 s and 15 ms, which let a gap of up to a third of
+  a second last for half a minute.)
+- **Sound outputs with different latencies** (a USB headset on one Mac,
+  Bluetooth headphones with 150 to 250 ms on the other): AVPlayer already
+  starts its sound earlier by what the output reports, so what both people
+  hear lines up by itself. Measured on 29 November 2026 from the two Macs'
+  system logs: the Bluetooth side's player fed its sound ~0.3 s earlier than
+  the USB side's for the same moment of the film. The engine can also keep
+  the player ahead by an *extra* latency the output does not report
+  (`defaults write app.samesofa.mac SameSofaAudioDelayMs -int 120`, 0 by
+  default; for headphones whose sound still comes late).
+- When the film stalls on one side (the guest's copy has not arrived yet),
+  both pause at once (the player's stall notification, or half a second
+  without progress) and restart together from where the film stopped.
+- After a reconnect the guest measures the clock offset afresh instead of
+  mixing the old connection's exchanges in (after a sleep, or over another
+  route, they are wrong).
 - The host never changes speed. If its own player slips, the timeline moves to
   where the player is and the guest follows. While nothing drifts, both players
   run at exactly normal speed.
 - The host sends a heartbeat every second so a missed message is healed.
+- **In the log.** Every 10 s while a film plays, figures only, subsystem
+  `app.samesofa`, category `sync`:
+  `log show --last 1h --predicate 'subsystem == "app.samesofa" AND category == "sync"'`
+  shows each side's gap to the timeline and (guest) to the host's last
+  heartbeat in ms, the clock offset, round trip and uncertainty, the player's
+  speed, how many nudges, correction seeks, host re-anchors, holds and stalls
+  there were, the sound output's kind and latency and the trim. Seeks (with
+  their reason), stalls and their length, clock jumps and output changes get
+  a line of their own. 99999 means "no figure".
 
 ### The film's sound, and echo cancellation
 

@@ -190,10 +190,10 @@ final class SyncTests: XCTestCase {
     func testNudgeContinuesUntilSettled() {
         var engine = SyncEngine(role: .guest)
         engine.receive(Timeline(playing: true, position: 0, anchor: 0, seq: 1, origin: .host))
-        // 40 ms off: inside the deadband, so no nudge starts...
-        XCTAssertEqual(engine.correction(actualPosition: 10.04, now: 10), .none(rate: 1))
+        // 30 ms off: inside the deadband, so no nudge starts...
+        XCTAssertEqual(engine.correction(actualPosition: 10.03, now: 10), .none(rate: 1))
         // ...but one that is under way carries on until the gap is really closed,
-        guard case .adjustRate = engine.correction(actualPosition: 10.04, now: 10, nudging: true) else { return XCTFail() }
+        guard case .adjustRate = engine.correction(actualPosition: 10.03, now: 10, nudging: true) else { return XCTFail() }
         // and then stops at exactly normal speed.
         XCTAssertEqual(engine.correction(actualPosition: 10.01, now: 10, nudging: true), .none(rate: 1))
     }

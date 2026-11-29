@@ -38,6 +38,14 @@ public struct ClockSync: Sendable {
     }
 
     public var hasEstimate: Bool { !samples.isEmpty }
+    public var sampleCount: Int { samples.count }
+
+    /// Forgets every exchange: a new connection (a reconnect, perhaps over
+    /// another route, perhaps after one side slept) starts measuring afresh.
+    /// Before 1.5.2 the window kept the old connection's fastest exchanges,
+    /// and mixing two routes' best one-way delays put the estimate off by
+    /// half the difference between them.
+    public mutating func reset() { samples.removeAll() }
 
     /// host clock ≈ local clock + offset
     public var offset: Double {
@@ -85,9 +93,12 @@ public struct SyncEngine: Sendable {
     // most 1 %, a sixth of a semitone, and usually far less) so that it cannot
     // be heard, and once started it continues down to `settleBand` so the
     // speed does not flap around the edge of the deadband.
-    public var deadband = 0.06
-    public var settleBand = 0.015
-    public var seekThreshold = 0.35
+    // 1.5.2: tighter (were 60 ms, 15 ms and 350 ms): the two sides stay
+    // within ±40 ms, and a gap a nudge would need over 25 s to close is
+    // closed by a precise restart instead.
+    public var deadband = 0.035
+    public var settleBand = 0.01
+    public var seekThreshold = 0.25
     public var maxRateDelta = 0.01
     public var minRateDelta = 0.002
     /// Rate gain: seconds of drift -> rate offset.
@@ -95,6 +106,13 @@ public struct SyncEngine: Sendable {
     /// When starting from a pause, schedule the start this far in the future
     /// so the message reaches the other side before the film starts.
     public var startLead = 0.35
+    /// What is heard lags the player's position by this much more than the
+    /// player itself makes up for (seconds). AVPlayer already schedules its
+    /// sound earlier by the output device's reported latency, so this is 0
+    /// unless a device under-reports it (a manual trim), or for a renderer that
+    /// does not compensate. While playing, the player is kept this far ahead
+    /// of the timeline so that what both people hear lines up.
+    public var outputLatency = 0.0
 
     public init(role: PeerRole) {
         self.role = role
@@ -194,7 +212,7 @@ public struct SyncEngine: Sendable {
     /// The timeline moves to the player, so the host, whose sound nobody
     /// should hear change speed, never has to nudge; the guest follows.
     public mutating func reanchor(now: Double, actualPosition: Double) -> Timeline {
-        next(playing: timeline.playing, position: actualPosition, anchor: now)
+        next(playing: timeline.playing, position: actualPosition - (timeline.playing ? outputLatency : 0), anchor: now)
     }
 
     // MARK: Remote input
@@ -252,6 +270,19 @@ public struct SyncEngine: Sendable {
                             seq: timeline.seq, origin: timeline.origin)
     }
 
+    /// Where the player itself should be at `now` while playing: ahead of the
+    /// timeline by the uncompensated output latency.
+    public func playerTarget(at now: Double) -> Double {
+        targetPosition(at: now) + (effectivePlaying ? outputLatency : 0)
+    }
+
+    /// How far what is heard here is from the timeline (seconds, positive:
+    /// ahead), or nil while not playing.
+    public func offset(actualPosition: Double, now: Double) -> Double? {
+        guard effectivePlaying, now >= timeline.anchor else { return nil }
+        return actualPosition - outputLatency - targetPosition(at: now)
+    }
+
     /// Position the player should show at `now` (frozen while held).
     public func targetPosition(at now: Double) -> Double {
         if isHeld { return timeline.position }
@@ -265,8 +296,8 @@ public struct SyncEngine: Sendable {
         guard effectivePlaying, now >= timeline.anchor else {
             return abs(actualPosition - target) > 0.04 ? .seek(to: target) : .none(rate: 0)
         }
-        let drift = actualPosition - target // positive: we are ahead
-        if abs(drift) >= seekThreshold { return .seek(to: target) }
+        let drift = actualPosition - outputLatency - target // positive: we are ahead (in what is heard)
+        if abs(drift) >= seekThreshold { return .seek(to: target + outputLatency) }
         if abs(drift) <= (nudging ? settleBand : deadband) { return .none(rate: 1) }
         let delta = min(maxRateDelta, max(minRateDelta, abs(drift) * gain))
         return .adjustRate(drift > 0 ? 1 - delta : 1 + delta)

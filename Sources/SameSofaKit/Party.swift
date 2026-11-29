@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import os
 import SameSofaCore
 import SameSofaVideo
 import WebRTC
@@ -1154,6 +1155,12 @@ public final class Party: ObservableObject {
             // From the moment the channel is open: the first exchanges happen before the film starts to fill the link.
             control.onOpen = { [weak self, weak control] in
                 guard let self, let control, control === self.control else { return }
+                // A new connection (perhaps another route, perhaps after a sleep): measure the clocks afresh.
+                // The offset in use stays until the first new exchange replaces it.
+                if self.clock.hasEstimate {
+                    PlaybackController.syncLog.log("sync clock: new connection; forgetting \(self.clock.sampleCount, privacy: .public) old exchanges (offset was \(self.playback.clockOffset * 1000, format: .fixed(precision: 1), privacy: .public) ms)")
+                }
+                self.clock.reset()
                 self.startClockSync()
             }
         }
@@ -1293,8 +1300,14 @@ public final class Party: ObservableObject {
             control?.send(.pong(t0: t0, t1: receivedAt ?? now, hold: receivedAt.map { max(0, now - $0) }))
         case .pong(let t0, let t1, let hold):
             clock.add(t0: t0, t1: t1, t2: receivedAt ?? playback.localNow(), hold: hold ?? 0)
+            let before = playback.clockOffset
             playback.clockOffset = legacyClockEstimate ? clock.shortestRoundTripOffset : clock.offset
             clockRoundTrip = clock.bestRoundTrip ?? 0
+            playback.clockRoundTrip = clockRoundTrip
+            playback.clockUncertainty = clock.uncertainty ?? 0
+            if abs(playback.clockOffset - before) > 0.02, clock.sampleCount > 1 {
+                PlaybackController.syncLog.log("sync clock: offset moved \((self.playback.clockOffset - before) * 1000, format: .fixed(precision: 1), privacy: .public) ms to \(self.playback.clockOffset * 1000, format: .fixed(precision: 1), privacy: .public) ms (rtt \(Int((self.clockRoundTrip * 1000).rounded()), privacy: .public) ms)")
+            }
         case .preparing(let fraction):
             if role == .guest, receiver == nil {
                 choosingFilm = false
