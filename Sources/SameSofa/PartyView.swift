@@ -963,6 +963,8 @@ struct QualityView: View {
             return ("No microphone found", "Your partner can't hear you. Connect a microphone or headset; SameSofa picks it up within a couple of seconds.")
         case .accessDenied:
             return ("macOS isn't letting SameSofa use the microphone", "Your partner can't hear you. Allow it in System Settings ▸ Privacy & Security ▸ Microphone, then leave and join again.")
+        case .unavailable(let reason):
+            return ("Microphone unavailable", "Your partner can't hear you, but you can hear them (\(reason)). SameSofa tries the microphone again by itself; choosing the built-in microphone in System Settings ▸ Sound ▸ Input usually fixes it.")
         case .unusable(let reason):
             return ("This microphone can't be used", "Your partner can't hear you (\(reason)). Choose another microphone in System Settings ▸ Sound ▸ Input, or unplug this one and plug it back in.")
         }

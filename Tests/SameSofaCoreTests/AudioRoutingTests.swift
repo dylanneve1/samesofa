@@ -15,10 +15,40 @@ final class AudioRoutingTests: XCTestCase {
         XCTAssertEqual(kind("Kitchen Speaker", .bluetooth), .speakers)
         XCTAssertEqual(kind("USB Headset", .usb, input: true), .headphones)
         XCTAssertEqual(kind("Gaming Dongle", .usb, input: true), .headphones)
+        // USB dongles of wireless headsets: headphones whether or not Core Audio shows their microphone on the same device.
+        XCTAssertEqual(kind("EPOS BTD 800 III", .usb, input: true), .headphones)
+        XCTAssertEqual(kind("EPOS BTD 800 III", .usb), .headphones)
+        XCTAssertEqual(kind("Jabra Link 380", .usb), .headphones)
+        XCTAssertEqual(kind("Poly BT700", .usb), .headphones)
+        XCTAssertEqual(kind("Sennheiser BTD 600", .usb), .headphones)
+        XCTAssertEqual(kind("EPOS BTD 800 III", .other), .headphones)
+        XCTAssertEqual(kind("EPOS BTD 800 III", .bluetooth), .headphones)
+        XCTAssertEqual(kind("DisplayLink USB Device", .usb), .speakers)
+        XCTAssertFalse(EchoCancellationMode.appleVoiceProcessing.usesVoiceProcessing(output: kind("EPOS BTD 800 III", .usb), microphone: true))
         XCTAssertEqual(kind("Studio Display Speakers", .usb), .speakers)
         XCTAssertEqual(kind("USB DAC", .usb), .speakers)
         XCTAssertEqual(kind("LG TV", .hdmi), .speakers)
         XCTAssertEqual(kind("Living Room", .airPlay), .speakers)
+    }
+
+    func testRetryBackoff() {
+        XCTAssertEqual(RetryBackoff.delay(afterFailures: 0), 0)
+        XCTAssertEqual((1...7).map { RetryBackoff.delay(afterFailures: $0) }, [1, 2, 4, 8, 16, 30, 30])
+        XCTAssertEqual(RetryBackoff.delay(afterFailures: 10_000), 30)
+    }
+
+    func testFailureMemoryBacksOffPerDevices() {
+        var memory = FailureMemory<String>()
+        XCTAssertTrue(memory.allowed("a", now: 0))
+        XCTAssertEqual(memory.failed("a", now: 0, base: 30, maximum: 300), 30)
+        XCTAssertFalse(memory.allowed("a", now: 29))
+        XCTAssertTrue(memory.allowed("b", now: 1), "other devices are not held back")
+        XCTAssertTrue(memory.allowed("a", now: 30))
+        XCTAssertEqual(memory.failed("a", now: 30, base: 30, maximum: 300), 60)
+        XCTAssertEqual((0..<6).map { _ in memory.failed("a", now: 100, base: 30, maximum: 300) }.last, 300)
+        memory.succeeded("a")
+        XCTAssertTrue(memory.allowed("a", now: 100))
+        XCTAssertEqual(memory.failures("a"), 0)
     }
 
     func testStereoFoldDown() {

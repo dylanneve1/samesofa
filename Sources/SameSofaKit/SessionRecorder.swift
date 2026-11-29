@@ -148,7 +148,7 @@ public final class SessionRecorder {
         let hub = party.hub
         if hub.mode == .live, party.micOn, party.phase == .together {
             switch hub.microphoneState {
-            case .noDevice, .accessDenied, .unusable: micTroubleSeconds += dt
+            case .noDevice, .accessDenied, .unusable, .unavailable: micTroubleSeconds += dt
             default: break
             }
             // Once every ten seconds is plenty for these.

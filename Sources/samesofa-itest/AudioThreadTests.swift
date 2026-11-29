@@ -335,9 +335,15 @@ enum AudioThreadTests {
               "\(hub.engineRecoveries) recoveries")
         hub.failStartsForTesting = 3
         let began = Date()
+        let attemptsBefore = hub.startAttemptTimes.count
         hub.simulateDeviceChange()
-        check("three failed restarts in a row: running again", waitUntil(6) { hub.diagnostics().engineRunning } && hub.engineError == nil,
+        check("three failed restarts in a row: running again", waitUntil(12) { hub.diagnostics().engineRunning } && hub.engineError == nil,
               String(format: "after %.1f s", Date().timeIntervalSince(began)))
+        let times = Array(hub.startAttemptTimes.suffix(from: max(0, min(attemptsBefore, hub.startAttemptTimes.count))))
+        let gaps = zip(times.dropFirst(), times).map { $0 - $1 }
+        check("the retries back off: 1 s, 2 s, 4 s (nothing in between, from the supervision or anyone)",
+              gaps.count == 3 && gaps[0] >= 0.95 && gaps[1] >= 1.95 && gaps[2] >= 3.95,
+              gaps.map { String(format: "%.2f s", $0) }.joined(separator: ", "))
         rendered = hub.diagnostics().renderCallbacks
         spin(0.5)
         check("the output is calling back again", hub.diagnostics().renderCallbacks > rendered)
@@ -407,7 +413,69 @@ enum AudioThreadTests {
                   forced.engineRunning && hub.engineError == nil && forced.voiceProcessingOn && forced.otherAudioDucking == "min",
                   "on \(forced.voiceProcessingOn), ducking \(forced.otherAudioDucking ?? "none"), problem \(hub.voiceProcessingProblem ?? "none")")
         }
+        // Voice processing that fails to start with a microphone present (-10875, as with a USB headset dongle in 1.5.0,
+        // which retried it several times a second and kept coreaudiod at 100 % CPU): one start without it in the same
+        // attempt, and never again with these devices, whoever asks.
+        AudioHub.forgetVoiceProcessingFailuresForTesting()
+        hub.failVoiceProcessingForTesting = true
+        let withBefore = hub.voiceProcessingStartAttempts, withoutBefore = hub.plainStartAttempts
+        hub.simulateDeviceChange()
+        spin(1.5)
+        let fellBack = hub.diagnostics()
+        check("voice processing fails to start (simulated -10875): one attempt with it, then the call's audio starts without it in the same attempt",
+              fellBack.engineRunning && hub.engineError == nil && fellBack.voiceProcessingOff && !hub.voiceProcessingActive
+                && hub.voiceProcessingStartAttempts - withBefore == 1 && hub.plainStartAttempts - withoutBefore == 1 && hub.voiceProcessingProblem != nil,
+              "with: \(hub.voiceProcessingStartAttempts - withBefore), without: \(hub.plainStartAttempts - withoutBefore), problem: \(hub.voiceProcessingProblem ?? "none")")
+        for _ in 0..<3 { hub.simulateDeviceChange(); spin(0.4) }
+        hub.stop()
+        hub.setCallStateForTesting(playing: true, recording: true)
+        hub.start()
+        hub.echoCancellation = .sameSofaOnly
+        hub.echoCancellation = .appleVoiceProcessing
+        spin(2.5)
+        check("and voice processing is not tried again with these devices (rebuilds, a new call, the setting switched, the supervision)",
+              hub.voiceProcessingStartAttempts - withBefore == 1 && hub.diagnostics().engineRunning && hub.engineError == nil,
+              "\(hub.voiceProcessingStartAttempts - withBefore) attempts with voice processing")
+        // Both fail (the device refuses to start at all): one attempt with voice processing, then only plain ones, backing off.
+        AudioHub.forgetVoiceProcessingFailuresForTesting()
+        let bothBefore = hub.voiceProcessingStartAttempts
+        let timesBefore = hub.startAttemptTimes.count
+        hub.failPlainStartsForTesting = 3
+        hub.simulateDeviceChange()
+        let recovered = waitUntil(12) { hub.diagnostics().engineRunning }
+        let bothTimes = Array(hub.startAttemptTimes.suffix(from: max(0, min(timesBefore, hub.startAttemptTimes.count))))
+        let bothGaps = zip(bothTimes.dropFirst(), bothTimes).map { $0 - $1 }
+        check("voice processing and the plain start both fail: voice processing tried once, the plain start retried backing off (1, 2, 4 s), then running",
+              recovered && hub.voiceProcessingStartAttempts - bothBefore == 1 && bothGaps.count == 4 && bothGaps[0] < 0.5
+                && bothGaps[1] >= 0.95 && bothGaps[2] >= 1.95 && bothGaps[3] >= 3.95,
+              "\(hub.voiceProcessingStartAttempts - bothBefore) with voice processing; gaps " + bothGaps.map { String(format: "%.2f s", $0) }.joined(separator: ", "))
+        hub.failVoiceProcessingForTesting = false
+        AudioHub.forgetVoiceProcessingFailuresForTesting()
         hub.forceVoiceProcessingForTesting = false
+        // The microphone cannot be started (1.5.0 with Bluetooth headphones: the built-in microphone could not be
+        // selected, the headset's was used instead and the call's audio failed with -10875, several times a second):
+        // the other person's voice plays without it in the same attempt, and the microphone is tried again only later.
+        hub.microphoneRetryBase = 2
+        hub.failMicrophoneForTesting = true
+        let micAttempts = hub.startAttemptTimes.count, outputOnlyBefore = hub.outputOnlyStartAttempts
+        hub.simulateDeviceChange()
+        spin(1)
+        let micDown = hub.diagnostics()
+        check("the microphone cannot be started: the call's audio runs without it at once (one attempt with it, one without)",
+              micDown.engineRunning && hub.engineError == nil && hub.microphoneState == .unavailable("the microphone could not be selected (simulated)")
+                && hub.startAttemptTimes.count - micAttempts == 2 && hub.outputOnlyStartAttempts - outputOnlyBefore == 1,
+              "\(hub.startAttemptTimes.count - micAttempts) attempts, microphone \(hub.microphoneState)")
+        spin(2.6)
+        let afterFirstRetry = hub.startAttemptTimes.count - micAttempts
+        spin(1.9)
+        let afterWait = hub.startAttemptTimes.count - micAttempts
+        check("the microphone is tried again after 2 s, then after 4 s (backing off), not in between",
+              afterFirstRetry == 4 && afterWait == 4 && hub.diagnostics().engineRunning && hub.engineError == nil,
+              "\(afterFirstRetry) attempts after 3.6 s, \(afterWait) after 5.5 s")
+        hub.failMicrophoneForTesting = false
+        let micBack = waitUntil(6) { hub.microphoneState != .unavailable("the microphone could not be selected (simulated)") && hub.diagnostics().engineRunning }
+        check("once the microphone can be started again it is used (here: \(hub.microphoneState))", micBack && hub.engineError == nil)
+        hub.microphoneRetryBase = 30
         hub.echoCancellation = .sameSofaOnly
         hub.echoCancellation = .appleVoiceProcessing
         spin(1)
