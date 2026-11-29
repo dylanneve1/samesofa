@@ -5,6 +5,7 @@
 // Usage: samesofa-itest --server ws://127.0.0.1:8787 --film test.mp4 [--soak 120] [--throttle 400000]
 //        samesofa-itest --server ws://127.0.0.1:8787 --convert-suite a.mkv,b.avi,...   (see ConversionSuite.swift)
 //        samesofa-itest --server ws://127.0.0.1:8787 --pair-test   (see PairSuite.swift)
+//        samesofa-itest --server ws://127.0.0.1:8787 --stats-test film.mp4   (see StatsSuite.swift)
 
 import AVFoundation
 import CryptoKit
@@ -107,6 +108,12 @@ if let list = args["make-pair"] {
     PairSuite.makePair(folders[0], folders[1], names: ("Alex", "Sam"))
 }
 if args["pair-test"] != nil, let server = args["server"].flatMap(URL.init(string:)) { PairSuite(server: server).run() }
+
+// "Our sofa" and "Stats for nerds" (1.5): the overlay's figures, the evening's record (see StatsSuite.swift).
+if let film = args["stats-test"], let server = args["server"].flatMap(URL.init(string:)) {
+    RoomSuite(server: server).runStats(film: URL(fileURLWithPath: film))
+}
+if args["notes-test"] != nil, let server = args["server"].flatMap(URL.init(string:)) { RoomSuite(server: server).runNotes() }
 
 guard let server = args["server"].flatMap(URL.init(string:)), let filmPath = args["film"] else {
     print("usage: samesofa-itest --server ws://127.0.0.1:8787 --film test.mp4 [--soak seconds] [--throttle bytesPerSecond]")

@@ -12,6 +12,7 @@ struct SameSofaApp: App {
                 .environmentObject(model)
                 .environmentObject(model.settings)
                 .environmentObject(model.pairing.controller)
+                .environmentObject(model.stats)
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 820, minHeight: 520)
                 .modifier(LaunchWindowOpener())
@@ -33,7 +34,17 @@ struct SameSofaApp: App {
             }
             CommandGroup(replacing: .appInfo) { InfoMenuItems() }
             CommandGroup(replacing: .help) { ShortcutsMenuItem() }
+            CommandGroup(before: .windowList) { OurSofaMenuItem(); Divider() }
         }
+
+        Window("Our Sofa", id: "sofa") {
+            OurSofaView()
+                .environmentObject(model.stats)
+                .environmentObject(model.settings)
+                .environmentObject(model.pairing.controller)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 860, height: 820)
 
         Window("About SameSofa", id: "about") {
             AboutView().preferredColorScheme(.dark)
@@ -53,6 +64,7 @@ struct SameSofaApp: App {
         Settings {
             SettingsView()
                 .environmentObject(model.settings)
+                .environmentObject(model.stats)
                 .environmentObject(model.pairing.controller)
                 .preferredColorScheme(.dark)
         }
@@ -72,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var stats: StatsModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ZStack {
@@ -89,6 +103,29 @@ struct RootView: View {
         }
         .ignoresSafeArea()
         .overlay { PairingOverlay() }
+        .overlay {
+            // The report on the call that just ended, until it is dismissed (it stays in "Our sofa").
+            if model.screen == .welcome, let report = stats.lastReport {
+                ZStack {
+                    Color.black.opacity(0.45).ignoresSafeArea()
+                        .onTapGesture { withAnimation { stats.lastReport = nil } }
+                        .accessibilityHidden(true)
+                    GeometryReader { geo in
+                        // Centred; scrolls if the window is too short for it.
+                        ScrollView {
+                            SessionReportCard(record: report, summarizing: stats.summarizing.contains(report.id),
+                                              dismiss: { withAnimation { stats.lastReport = nil } },
+                                              openSofa: { stats.lastReport = nil; openWindow(id: "sofa") })
+                                .padding(.vertical, 30)
+                                .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.spring(duration: 0.4), value: stats.lastReport?.id)
         .animation(.easeInOut(duration: 0.25), value: model.screen)
         .sheet(isPresented: firstLaunchNotice) { FirstLaunchNotice { noticeSeen = true } }
     }
@@ -151,11 +188,17 @@ struct LaunchWindowOpener: ViewModifier {
     @Environment(\.openSettings) private var openSettings
     func body(content: Content) -> some View {
         content.onAppear {
+            if let size = LaunchOptions.shared.windowSize {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    NSApp.windows.first { $0.title == "SameSofa" && $0.isVisible }?.setContentSize(size)
+                }
+            }
             switch LaunchOptions.shared.show {
             case "about": openWindow(id: "about")
             case "acknowledgements": openWindow(id: "acknowledgements")
             case "shortcuts": openWindow(id: "shortcuts")
-            case "settings": openSettings()
+            case "sofa", "sofa-bottom": openWindow(id: "sofa")
+            case "settings", "settings-sofa": openSettings()
             default: break
             }
         }

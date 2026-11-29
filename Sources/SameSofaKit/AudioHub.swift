@@ -372,6 +372,14 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     public var filmReferenceTrim: Double { Double(trimMilliseconds.value) / 1000 }
     /// Why the call's audio is not running, if it is not (main thread).
     public private(set) var engineError: String?
+    /// The cleaned microphone at 48 kHz, for on-device speech recognition (conversation notes).
+    public let speechRing = SampleRing(capacity: 48_000 * 4)
+    private let speechTapOn = AtomicBool()
+    /// Conversation notes: copy the cleaned microphone into `speechRing` (on) or not (off).
+    public func setSpeechTap(_ on: Bool) {
+        if on { speechRing.reset() }
+        speechTapOn.value = on
+    }
     /// How often the engine was rebuilt after a device change.
     public private(set) var engineRestarts = 0
     /// How often the engine came back after failing to start.
@@ -990,6 +998,8 @@ public final class AudioHub: NSObject, RTCAudioDevice {
                 echoDelay.value = Int(delay)
             }
         }
+        // Conversation notes (only while both agreed): the cleaned microphone, never while muted.
+        if speechTapOn.value, !muted.value { speechRing.write(block, count: frames) }
         guard let deliverBlock else { return }
         if muted.value {
             memset(captureScratch, 0, frames * 2)

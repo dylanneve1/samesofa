@@ -321,6 +321,18 @@ public final class CallSession: NSObject, RTCPeerConnectionDelegate {
         if newState == .connected || newState == .completed { logSelectedPairType(peerConnection) }
     }
 
+    /// The connection's statistics report (WebRTC's getStats), as plain entries, on the main thread.
+    /// Cheap enough to call once a second; nothing is called when the call is closed.
+    public func statistics(_ done: @escaping ([StatEntry]) -> Void) {
+        guard let pc else { return done([]) }
+        pc.statistics { report in
+            let entries = report.statistics.values.map { s in
+                StatEntry(id: s.id, type: s.type, timestamp: s.timestamp_us, values: s.values as [String: Any])
+            }
+            DispatchQueue.main.async { done(entries) }
+        }
+    }
+
     private func logSelectedPairType(_ peerConnection: RTCPeerConnection) {
         peerConnection.statistics { report in
             let stats = report.statistics

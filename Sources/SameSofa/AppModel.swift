@@ -49,6 +49,11 @@ final class AppSettings: ObservableObject {
     /// Camera effects (background, look) on what this Mac sends.
     @Published var videoEffects: VideoEffectsSettings { didSet { defaults.set(videoEffects.encoded, forKey: "videoEffects") } }
 
+    /// Keep "Our sofa" stats (on this Mac only).
+    @Published var statsEnabled: Bool { didSet { defaults.set(statsEnabled, forKey: "statsEnabled") } }
+    /// Conversation notes: this person says yes (off unless switched on; they run only when both partners say yes).
+    @Published var conversationNotes: Bool { didSet { defaults.set(conversationNotes, forKey: "conversationNotes") } }
+
     init() {
         serverURL = defaults.string(forKey: "serverURL") ?? AppSettings.builtInServer
         stunURLs = defaults.string(forKey: "stunURLs") ?? IceSettings.defaultSTUN.joined(separator: ", ")
@@ -61,6 +66,8 @@ final class AppSettings: ObservableObject {
         matchFrameRate = defaults.object(forKey: "matchFrameRate") as? Bool ?? true
         displayMatch = defaults.string(forKey: "displayMatch") ?? "automatic"
         keepFilmsGB = defaults.object(forKey: "keepFilmsGB") as? Double ?? Double(FilmCachePolicy.defaultCapacity >> 30)
+        statsEnabled = defaults.object(forKey: "statsEnabled") as? Bool ?? true
+        conversationNotes = LaunchOptions.shared.isScripted ? LaunchOptions.shared.notes : defaults.bool(forKey: "conversationNotes")
         // Scripted runs (tests, screenshots) start from what they are given, not from this Mac's choice.
         videoEffects = LaunchOptions.shared.isScripted ? (LaunchOptions.shared.effects ?? VideoEffectsSettings())
             : VideoEffectsSettings.decode(defaults.data(forKey: "videoEffects"))
@@ -122,6 +129,15 @@ struct LaunchOptions {
     var scriptAlone = false
     /// Camera effects to start with: "blur", "blur=0.3", "preset=dusk", "custom=/path.jpg", "look=warm", comma-separated.
     var effects: VideoEffectsSettings?
+    /// Stats in this file instead of memory (scripted runs never touch the real ones).
+    var statsFile: URL?
+    /// Screenshots: "Our sofa" filled with made-up evenings.
+    var statsDemo = false
+    /// Scripted runs: say yes to conversation notes, and what "is said" ("3:Hello|8:Let's go"), as no microphone is used.
+    var notes = false
+    var notesScript: String?
+    /// Screenshots: the main window's content size, e.g. "820x520".
+    var windowSize: CGSize?
 
     init() {
         var args = ArraySlice(CommandLine.arguments.dropFirst())
@@ -145,6 +161,13 @@ struct LaunchOptions {
             case "--test-connection": testConnectionOutput = args.popFirst()
             case "--room": room = true
             case "--script-alone": scriptAlone = true
+            case "--stats-file": statsFile = args.popFirst().map { URL(fileURLWithPath: $0) }
+            case "--stats-demo": statsDemo = true
+            case "--notes": notes = true
+            case "--window-size":
+                let parts = (args.popFirst() ?? "").split(separator: "x").compactMap { Double($0) }
+                if parts.count == 2 { windowSize = CGSize(width: parts[0], height: parts[1]) }
+            case "--notes-script": notesScript = args.popFirst()
             case "--effects":
                 var e = VideoEffectsSettings()
                 for item in (args.popFirst() ?? "").split(separator: ",") {
@@ -206,6 +229,14 @@ final class AppModel: ObservableObject {
     /// The camera effects and reactions panels (buttons, E and R).
     @Published var effectsPanelShown = LaunchOptions.shared.show == "effects"
     @Published var reactionsPanelShown = LaunchOptions.shared.show == "reactions"
+    /// "Stats for nerds" over the call (I, or the ⓘ panel).
+    @Published var nerdStatsShown = LaunchOptions.shared.show == "nerds"
+    /// "Our sofa": the evenings together, kept on this Mac.
+    let stats = StatsModel.make()
+    /// Writes down the call in progress (nil: no party, or stats are off).
+    private var recorder: SessionRecorder?
+    /// Conversation notes in the call in progress (nil: no party).
+    @Published private(set) var notes: ConversationNotesController?
     /// Remembering each other (PairingViews.swift).
     lazy var pairing = PairingGlue(model: self)
     private var cancellables: Set<AnyCancellable> = []
@@ -230,13 +261,24 @@ final class AppModel: ObservableObject {
         settings.$microphoneChoice.dropFirst().removeDuplicates().sink { [weak self] value in
             self?.party?.hub.microphoneChoice = value
         }.store(in: &cancellables)
+        // Stats off: the call in progress is not written down either; on again: from now.
+        settings.$statsEnabled.dropFirst().removeDuplicates().sink { [weak self] on in
+            guard let self else { return }
+            if on, let party = self.party { self.startRecording(party) } else if !on { self.recorder?.discard(); self.recorder = nil }
+            self.notes?.on = self.notesWanted
+        }.store(in: &cancellables)
+        // Switching notes off in Settings stops them at once, on both sides.
+        settings.$conversationNotes.dropFirst().removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { if let self { self.notes?.on = self.notesWanted } }
+        }.store(in: &cancellables)
     }
 
     init() {
         // Converted films from a session that didn't end cleanly.
         FilmPreparer.removeLeftovers()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            // Stops a running conversion and deletes the converted film.
+            // The evening is written down; then a running conversion stops and the converted film goes.
+            self?.endRecording()
             self?.party?.leave()
             FilmPreparer.removeLeftovers()
         }
@@ -415,6 +457,9 @@ final class AppModel: ObservableObject {
     private func attach(_ party: Party) {
         self.party = party
         screen = .party
+        stats.lastReport = nil
+        startNotes(party)
+        if settings.statsEnabled { startRecording(party) }
         var scriptStarted = false
         party.$phase.sink { [weak self] phase in
             guard let self else { return }
@@ -461,6 +506,7 @@ final class AppModel: ObservableObject {
                 case "camera": party.cameraOn = step.argument != "off"
                 case "mic": party.micOn = step.argument != "off"
                 case "react": party.sendReaction(step.argument)
+                case "nerds": self.nerdStatsShown = step.argument != "off"
                 case "leave": self.leaveParty()
                 default: break
                 }
@@ -468,7 +514,52 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Stats
+
+    private func startRecording(_ party: Party) {
+        recorder?.discard()
+        let recorder = SessionRecorder(party: party)
+        recorder.partnerName = { [weak self] in self?.pairing.controller.partner?.name }
+        recorder.conversation = { [weak self] films in self?.notes?.notes(films: films) }
+        recorder.onFinish = { [weak self] record in
+            guard let self, self.settings.statsEnabled else { return }
+            self.stats.add(record)
+            if record.conversation != nil { self.stats.summarize(record) }
+        }
+        self.recorder = recorder
+    }
+
+    /// Notes need both: this person's yes, and stats kept (that is where notes live).
+    var notesWanted: Bool { settings.conversationNotes && settings.statsEnabled }
+
+    /// Can this Mac write notes? On-device speech recognition, or a script in test runs.
+    static var notesAvailable: Bool {
+        LaunchOptions.shared.synthetic ? LaunchOptions.shared.notesScript != nil || LaunchOptions.shared.notes : NotesAvailability.speechProblem == nil
+    }
+
+    private func startNotes(_ party: Party) {
+        notes?.end()
+        let transcriber: Transcriber
+        if let script = options.notesScript {
+            transcriber = ScriptedTranscriber(script: script)
+        } else if options.synthetic {
+            transcriber = ScriptedTranscriber(lines: [])
+        } else {
+            transcriber = SpeechTranscriber(hub: party.hub)
+        }
+        notes = ConversationNotesController(party: party, transcriber: transcriber, on: notesWanted, available: Self.notesAvailable)
+    }
+
+    /// The call is over (or the app quits): its record is kept and its report shown.
+    private func endRecording() {
+        recorder?.finish()
+        recorder = nil
+        notes?.end()
+        notes = nil
+    }
+
     func leaveParty() {
+        endRecording()
         party?.leave()
         party = nil
         cancellables.removeAll()
@@ -480,6 +571,7 @@ final class AppModel: ObservableObject {
     func handleEnded(_ message: String) {
         // A guest whose code didn't work goes straight back to typing it.
         let retryJoin = party?.role == .guest && !(party?.wasTogether ?? false) && !message.isEmpty
+        endRecording()
         party?.leave()
         party = nil
         cancellables.removeAll()

@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var microphones: [AudioDeviceInfo] = AudioDevices.inputs().filter { !$0.uid.isEmpty }
 
     var body: some View {
+        ScrollViewReader { scroller in
         Form {
             Section {
                 Text("The film always plays untouched, at full quality, through speakers or headphones. SameSofa removes the film and your partner's voice from your microphone so they hear no echo.")
@@ -76,6 +77,10 @@ struct SettingsView: View {
 
             PairingSettingsSection()
 
+            StatsSettingsSection().id("sofa")
+
+            NotesSettingsSection()
+
             Section {
                 TextField("Server address", text: $settings.serverURL, prompt: Text(AppSettings.placeholderServer))
                     .textFieldStyle(.roundedBorder)
@@ -104,6 +109,13 @@ struct SettingsView: View {
             } header: { Text("Advanced networking") }
         }
         .formStyle(.grouped)
+        .onAppear {
+            // Screenshots: Our sofa and conversation notes.
+            if LaunchOptions.shared.show == "settings-sofa" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("sofa", anchor: .top) }
+            }
+        }
+        }
         .frame(width: 540, height: 780)
         .padding(.vertical, 8)
     }
@@ -197,5 +209,68 @@ struct ConnectionTestRow: View {
                 try? text.write(toFile: path, atomically: true, encoding: .utf8)
             }
         }
+    }
+}
+
+/// Settings ▸ Our sofa: keep stats or not, and forget them.
+struct StatsSettingsSection: View {
+    @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var stats: StatsModel
+    @State private var confirmClear = false
+
+    var body: some View {
+        Section {
+            Toggle("Keep stats about our evenings", isOn: $settings.statsEnabled)
+                .help("Time together, films, reactions and a report after each call")
+            Text("Time spent together, the films you watched and how far you got, reactions, and a short report on each call's connection (Window ▸ Our Sofa). Kept only on this Mac, in its Application Support folder: nothing about it is ever sent, not to the server and not to your partner. \(stats.sessions.count) evening\(stats.sessions.count == 1 ? "" : "s") kept.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Clear Stats…") { confirmClear = true }
+                .disabled(stats.sessions.isEmpty && !stats.readOnly)
+                .confirmationDialog("Clear all stats?", isPresented: $confirmClear) {
+                    Button("Clear Stats", role: .destructive) { stats.clear() }
+                } message: {
+                    Text("Every evening, film and reaction count on this Mac is forgotten.")
+                }
+        } header: { Text("Our sofa") }
+    }
+}
+
+/// Settings ▸ Conversation notes: off unless switched on here, and only ever with both partners' yes.
+struct NotesSettingsSection: View {
+    @EnvironmentObject var settings: AppSettings
+    @State private var speechProblem = NotesAvailability.speechProblem
+    @State private var summaryProblem = NotesSummarizer.unavailableReason
+
+    var body: some View {
+        Section {
+            Toggle("Conversation notes", isOn: Binding(get: { settings.conversationNotes }, set: { on in
+                if on {
+                    NotesAvailability.requestPermission { granted in
+                        speechProblem = NotesAvailability.speechProblem
+                        settings.conversationNotes = granted && speechProblem == nil
+                    }
+                } else {
+                    settings.conversationNotes = false
+                }
+            }))
+            .disabled(!settings.statsEnabled || (speechProblem != nil && !settings.conversationNotes))
+            Text("""
+                Off unless you both switch it on: notes run only in a call where you and your partner have this on, and \
+                both of you see "📝 Notes on" while they do. Either of you can stop them in the call, for both. \
+                Each Mac writes down only what its own person says, with Apple's on-device speech recognition \
+                (never Apple's servers), and the two exchange the lines over the call's encrypted connection. \
+                After the call this Mac sums it up (summary, topics, things you said you'd do, favourite moments, the film) \
+                with Apple Intelligence's on-device model, if this Mac has it. No sound is ever recorded or kept; \
+                the notes are kept with your evenings (Window ▸ Our Sofa), where you can delete them.
+                """)
+                .font(.caption).foregroundStyle(.secondary)
+            if !settings.statsEnabled {
+                Label("Needs \"Keep stats about our evenings\" (that is where notes are kept)", systemImage: "info.circle").font(.caption)
+            }
+            Label(speechProblem ?? "On-device speech recognition: available", systemImage: speechProblem == nil ? "checkmark.circle" : "xmark.circle")
+                .font(.caption)
+            Label(summaryProblem.map { "Summaries: \($0)" } ?? "Summaries: Apple Intelligence, on this Mac", systemImage: summaryProblem == nil ? "checkmark.circle" : "info.circle")
+                .font(.caption)
+        } header: { Text("Conversation notes") }
     }
 }

@@ -156,6 +156,11 @@ public enum ControlMessage: Codable, Equatable, Sendable {
     case reaction(emoji: String)
     // Since 1.4: remembering each other (Pairing.swift). Older apps ignore it.
     case pair(PairMessage)
+    // Since 1.5: conversation notes, only with both partners' consent (ConversationNotes.swift). Older apps ignore them.
+    /// Either side: whether this person has notes on and this Mac can transcribe on-device.
+    case notesState(NotesState)
+    /// Either side, only while both said yes: something its own user said.
+    case noteLine(text: String, at: Date)
 
     /// 1: SameSofa 1.0 to 1.2.0. 2: 1.2.1 (reconnecting in the same room,
     /// seeks that drop queued chunks). 3: 1.3 (rooms without a film, changing

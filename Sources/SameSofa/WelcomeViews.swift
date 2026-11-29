@@ -20,6 +20,7 @@ struct Wordmark: View {
 
 struct WelcomeView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(spacing: 40) {
@@ -51,10 +52,17 @@ struct WelcomeView: View {
                 NoticeView(text: notice)
             }
             Spacer()
-            Text("Drop a film here to host it")
-                .font(.callout)
-                .foregroundStyle(.white.opacity(0.3))
-                .padding(.bottom, 22)
+            HStack(spacing: 16) {
+                Text("Drop a film here to host it")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.3))
+                Button { openWindow(id: "sofa") } label: {
+                    Label("Our sofa", systemImage: "chart.bar.xaxis").font(.callout)
+                }
+                .buttonStyle(.link).foregroundStyle(Theme.accent.opacity(0.85))
+                .help("Your evenings together (⇧⌘Y)")
+            }
+            .padding(.bottom, 22)
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

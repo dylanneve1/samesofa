@@ -117,6 +117,22 @@ public final class Party: ObservableObject {
     private var rateMark: (time: Date, bytes: Double)?
     private var smoothedRate: Double = 0
 
+    /// The film transfer's speed (bytes per second, smoothed; 0 when nothing is moving).
+    public var transferRate: Double { transferFraction < 1 ? smoothedRate : 0 }
+    /// Reactions as they are sent or arrive (the evening's report counts them).
+    public let reactionEvents = PassthroughSubject<(emoji: String, fromPartner: Bool), Never>()
+    /// Conversation notes: what the partner said about them (nil: nothing, which counts as no).
+    @Published public private(set) var partnerNotes: NotesState?
+    /// Conversation notes: lines the partner's Mac wrote down (only sent while both agreed).
+    public let partnerNoteLines = PassthroughSubject<TranscriptLine, Never>()
+    /// A new control channel is open (a new call or a reconnect): things worth saying again can be said.
+    public let controlReady = PassthroughSubject<Void, Never>()
+    public func sendNotesState(_ state: NotesState) { control?.send(.notesState(state)) }
+    public func sendNoteLine(_ text: String, at: Date) { control?.send(.noteLine(text: text, at: at)) }
+
+    /// Connection and quality readings (the session report; "Stats for nerds").
+    public private(set) lazy var monitor = CallMonitor(party: self)
+
     private func noteTransfer(_ fraction: Double) {
         guard let info = sharedFilm, info.size > 0 else { return }
         let bytes = fraction * Double(info.size)
@@ -1093,6 +1109,7 @@ public final class Party: ObservableObject {
     }
 
     private func partnerLeft() {
+        partnerNotes = nil
         versionNote = nil
         partnerVersion = nil
         filmAnnounced = false
@@ -1124,6 +1141,7 @@ public final class Party: ObservableObject {
         control.send(.hello(role: role, protocolVersion: ControlMessage.protocolVersion))
         control.send(.pair(.available))
         sendMediaState()
+        controlReady.send()
         if role == .host {
             // Nothing the guest says about a film counts until it has said which film it is on.
             turn.connectionReset()
@@ -1174,6 +1192,12 @@ public final class Party: ObservableObject {
             refreshVersionNote()
         case .pair(let message):
             if message == .available { partnerCanPair = true } else { pairMessages.send(message) }
+        case .notesState(let state):
+            partnerNotes = state
+        case .noteLine(let text, let at):
+            // Only taken while the partner says notes are on (it says so before any line).
+            guard partnerNotes?.on == true, !text.isEmpty else { return }
+            partnerNoteLines.send(TranscriptLine(speaker: .partner, text: String(text.prefix(2000)), at: at))
         case .fileInfo(let info):
             guard role == .guest else { return }
             if receiver != nil, info.film == nil || info.film == guestFilm {
@@ -1320,6 +1344,7 @@ public final class Party: ObservableObject {
 
     private func showReaction(_ emoji: String, fromPartner: Bool) {
         let reaction = Reaction(emoji: emoji, fromPartner: fromPartner)
+        reactionEvents.send((emoji, fromPartner))
         if reactions.count >= 12 { reactions.removeFirst() }
         reactions.append(reaction)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.reactionLifetime) { [weak self] in

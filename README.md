@@ -35,7 +35,7 @@ sync, with the call in a little floating bubble over the film.
   without re-encoding.
 - **A film you have (partly) received is not sent twice.** If the same film
   is shared again within a day, only what is missing travels.
-- **Private by design**: no accounts, no analytics, nothing stored on a server.
+- **Private by design**: no accounts, no analytics, nothing stored on a server. The stats and the optional conversation notes (1.5) stay on each Mac.
 
 ![Joined and ready to play](docs/screenshots/guest-joined.png)
 
@@ -59,6 +59,57 @@ sync, with the call in a little floating bubble over the film.
 
 *(Screenshots use a generated test film and a generated stand-in camera
 picture.)*
+
+### New in 1.5
+
+- **Our sofa** (Window ▸ Our Sofa, ⇧⌘Y, or the link on the first screen): time
+  spent together in calls, the films you watched together (with dates and how far
+  you got), total watching time, your longest evening, a weekly streak, your
+  favourite reaction, hearts sent and received, a calendar of evenings and a
+  "this week" card. Your partner's name comes from pairing.
+- **A short report after every call**: how long, which film(s) and how far, the
+  connection (average and worst round trip, lost packets, reconnects) and one
+  line in plain English: "Smooth call", "Bluetooth mic switched mid-call", "Echo
+  canceller working hard: try headphones", "Shaky connection". It is dismissed
+  with a click and kept under *Recent evenings*.
+- **Stats for nerds** (I, or the switch in the ⓘ panel): round trip, jitter,
+  packet loss, video size, frame rate and bitrate both ways, the voice codec and
+  bitrate, the path (same network, direct over the internet, or a TURN relay), the
+  film transfer's speed and time left, how far apart the two films are (ms),
+  the echo canceller (echo removed, its delay, Apple voice processing on or off),
+  SameSofa's CPU use and what camera effects cost per frame. From WebRTC's
+  statistics report, the sync clock, the audio engine and the effects engine,
+  read once a second and only while the overlay is on screen.
+- **Conversation notes, only if you both want them** (Settings ▸ Conversation
+  notes, off by default). They run only in a call where both of you have them on;
+  both see "📝 Notes on" while they do and either of you can stop them for both.
+  Each Mac writes down only what its own person says, with Apple's on-device
+  speech recognition (`requiresOnDeviceRecognition`: if a Mac can't do it
+  on-device, notes are simply unavailable; nothing ever goes to Apple's servers),
+  and the two exchange the lines over the call's encrypted data channel. After
+  the call the Mac sums it up with Apple Intelligence's on-device model
+  (Foundation Models, macOS 26 or later): a short summary, topics, things you
+  said you'd do, favourite moments and the film. Without Apple Intelligence the
+  transcript is kept and the notes say why there is no summary. No sound is ever
+  recorded or kept. Notes live with your evenings and can be deleted one call at
+  a time or all at once; *What you talk about* in Our sofa counts topics month by
+  month, on the Mac.
+- **Everything stays on this Mac**: the stats are a small versioned JSON file in
+  `~/Library/Application Support/SameSofa/Stats/`; nothing is sent to the server
+  or to your partner. *Settings ▸ Our sofa* switches them off and has *Clear
+  Stats*. A file written by a newer SameSofa is read but never overwritten; one
+  that can't be read is moved aside, not deleted.
+- **Fixed:** at the smallest window (820 × 520) with subtitles the control bar
+  no longer pushes the ⓘ and full-screen buttons off the edge: the two volume
+  sliders fold into one button, then the ±10 s buttons (← and → still work) and
+  the bubble button (B) give way.
+
+| | |
+|---|---|
+| ![Our sofa](docs/screenshots/our-sofa.png) | ![Our sofa: what you talk about, recent evenings](docs/screenshots/our-sofa-evenings.png) |
+| ![The report after a call, with conversation notes](docs/screenshots/session-report.png) | ![Stats for nerds](docs/screenshots/stats-for-nerds.png) |
+| ![Conversation notes on, for both](docs/screenshots/notes-on.png) | ![The control bar at 820 × 520 with subtitles](docs/screenshots/narrow-controls.png) |
+| ![Settings: Our sofa and conversation notes](docs/screenshots/settings-our-sofa.png) | |
 
 ### New in 1.4
 

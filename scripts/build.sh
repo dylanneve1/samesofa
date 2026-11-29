@@ -16,7 +16,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-VERSION=${SAMESOFA_VERSION:-1.4.2}
+VERSION=${SAMESOFA_VERSION:-1.5.0}
 BUILD_NUMBER=${SAMESOFA_BUILD_NUMBER:-1}
 SERVER_URL=${SAMESOFA_SERVER_URL:-}
 # Where the source code lives, for the About box (optional).
@@ -101,6 +101,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<!-- macOS camera reactions (hearts, balloons...) may also start from hand gestures, as in FaceTime; the user can switch that off in Video Effects. -->
 	<key>NSCameraReactionEffectGesturesEnabledDefault</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>SameSofa lets you talk to your partner while you watch.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Only if you both switch on conversation notes: SameSofa writes down what you say, on this Mac (on-device recognition only, no audio kept).</string>
 	<key>SameSofaDefaultServerURL</key><string>$SERVER_URL_XML</string>
 	<key>SameSofaProjectURL</key><string>$PROJECT_URL_XML</string>
 	<key>SameSofaDefaultTurnURL</key><string>$TURN_URL_XML</string>
