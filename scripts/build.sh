@@ -119,14 +119,17 @@ IDENTITY=${SAMESOFA_SIGN_IDENTITY:-}
 # Apple's timestamp service only serves Apple-issued certificates; a stable self-signed
 # identity (kept on the build Mac) signs without one. Same identity on every build = the
 # Keychain keeps trusting the app across updates (no password prompt after each update).
-TS=--timestamp; case "$IDENTITY" in *"Developer ID"*) ;; ?*) TS= ;; esac
+TS=--timestamp; RT="--options runtime"
+# Without a Team ID the hardened runtime's library validation rejects the bundled frameworks,
+# and it only matters for notarisation, which needs Developer ID anyway.
+case "$IDENTITY" in *"Developer ID"*) ;; ?*) TS=; RT= ;; esac
 if [ -n "$IDENTITY" ]; then
   echo "Signing with $IDENTITY (hardened runtime, not notarized)"
-  codesign --force $TS --options runtime --sign "$IDENTITY" "$APP/Contents/Frameworks/WebRTC.framework"
+  codesign --force $TS $RT --sign "$IDENTITY" "$APP/Contents/Frameworks/WebRTC.framework"
   for f in "$APP/Contents/Frameworks/"*.dylib "$APP/Contents/Helpers/"*; do
-    [ -e "$f" ] && codesign --force $TS --options runtime --sign "$IDENTITY" "$f"
+    [ -e "$f" ] && codesign --force $TS $RT --sign "$IDENTITY" "$f"
   done
-  codesign --force $TS --options runtime --entitlements Resources/SameSofa.entitlements --sign "$IDENTITY" "$APP"
+  codesign --force $TS $RT --entitlements Resources/SameSofa.entitlements --sign "$IDENTITY" "$APP"
 else
   echo "No signing identity: ad-hoc signing"
   codesign --force --sign - "$APP/Contents/Frameworks/WebRTC.framework"
