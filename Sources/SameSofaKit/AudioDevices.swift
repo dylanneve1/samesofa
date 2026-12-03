@@ -155,7 +155,7 @@ public enum AudioDevices {
     public static func preferredInput(_ choice: MicrophoneChoice = .automatic) -> AudioDeviceInfo? {
         let current = defaultInput(), all = inputs()
         func candidate(_ info: AudioDeviceInfo) -> MicrophoneChoice.Candidate {
-            .init(id: info.id, uid: info.uid, transport: info.transport, channels: info.channels)
+            .init(id: info.id, uid: info.uid, transport: info.transport, channels: info.channels, name: info.name)
         }
         guard let picked = choice.pick(systemDefault: current.map(candidate), all: all.map(candidate)) else { return nil }
         return all.first { $0.id == picked.id } ?? current

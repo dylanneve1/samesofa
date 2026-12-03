@@ -132,6 +132,16 @@ final class AudioRoutingTests: XCTestCase {
         // A chosen device that is gone: automatic.
         XCTAssertEqual(MicrophoneChoice.device(uid: "gone").pick(systemDefault: headset, all: all), builtIn)
         XCTAssertNil(MicrophoneChoice.automatic.pick(systemDefault: nil, all: []))
+        // A USB dongle carrying a wireless headset (EPOS BTD 800): the built-in microphone, as for Bluetooth.
+        let dongle = C(id: 4, uid: "epos-btd", transport: .usb, channels: 1, name: "EPOS BTD 800")
+        XCTAssertEqual(MicrophoneChoice.automatic.pick(systemDefault: dongle, all: [builtIn, dongle]), builtIn)
+        let jabraLink = C(id: 5, uid: "jabra-link", transport: .usb, channels: 1, name: "Jabra Link 380")
+        XCTAssertEqual(MicrophoneChoice.automatic.pick(systemDefault: jabraLink, all: [builtIn, jabraLink]), builtIn)
+        // A wired USB headset or microphone keeps its own microphone.
+        let wired = C(id: 6, uid: "wired", transport: .usb, channels: 1, name: "Jabra Evolve 40")
+        XCTAssertEqual(MicrophoneChoice.automatic.pick(systemDefault: wired, all: [builtIn, wired]), wired)
+        // Chosen explicitly, the dongle is used.
+        XCTAssertEqual(MicrophoneChoice.device(uid: "epos-btd").pick(systemDefault: builtIn, all: [builtIn, dongle]), dongle)
         for choice in [MicrophoneChoice.automatic, .systemDefault, .device(uid: "x:y")] {
             XCTAssertEqual(MicrophoneChoice(stored: choice.stored), choice)
         }
