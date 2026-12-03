@@ -53,6 +53,8 @@ final class AppSettings: ObservableObject {
     @Published var statsEnabled: Bool { didSet { defaults.set(statsEnabled, forKey: "statsEnabled") } }
     /// Conversation notes: this person says yes (off unless switched on; they run only when both partners say yes).
     @Published var conversationNotes: Bool { didSet { defaults.set(conversationNotes, forKey: "conversationNotes") } }
+    /// Sofa sparkles (1.6): sparks, film trivia and the evening's line, from the on-device model. Off unless switched on.
+    @Published var sofaSparkles: Bool { didSet { defaults.set(sofaSparkles, forKey: "sofaSparkles") } }
 
     init() {
         serverURL = defaults.string(forKey: "serverURL") ?? AppSettings.builtInServer
@@ -68,6 +70,7 @@ final class AppSettings: ObservableObject {
         keepFilmsGB = defaults.object(forKey: "keepFilmsGB") as? Double ?? Double(FilmCachePolicy.defaultCapacity >> 30)
         statsEnabled = defaults.object(forKey: "statsEnabled") as? Bool ?? true
         conversationNotes = LaunchOptions.shared.isScripted ? LaunchOptions.shared.notes : defaults.bool(forKey: "conversationNotes")
+        sofaSparkles = LaunchOptions.shared.isScripted ? false : defaults.bool(forKey: "sofaSparkles")
         // Scripted runs (tests, screenshots) start from what they are given, not from this Mac's choice.
         videoEffects = LaunchOptions.shared.isScripted ? (LaunchOptions.shared.effects ?? VideoEffectsSettings())
             : VideoEffectsSettings.decode(defaults.data(forKey: "videoEffects"))
@@ -229,6 +232,10 @@ final class AppModel: ObservableObject {
     /// The camera effects and reactions panels (buttons, E and R).
     @Published var effectsPanelShown = LaunchOptions.shared.show == "effects"
     @Published var reactionsPanelShown = LaunchOptions.shared.show == "reactions"
+    /// The chat panel (T, or the bubble button).
+    @Published var chatShown = LaunchOptions.shared.show == "chat"
+    /// Spark and trivia cards in the chat (by message id): what they say and what kind they are.
+    @Published var sparkleCards: [String: SparkleCard] = [:]
     /// "Stats for nerds" over the call (I, or the ⓘ panel).
     @Published var nerdStatsShown = LaunchOptions.shared.show == "nerds"
     /// "Our sofa": the evenings together, kept on this Mac.
@@ -524,7 +531,7 @@ final class AppModel: ObservableObject {
         recorder.onFinish = { [weak self] record in
             guard let self, self.settings.statsEnabled else { return }
             self.stats.add(record)
-            if record.conversation != nil { self.stats.summarize(record) }
+            if record.conversation != nil { self.stats.summarize(record, sparkles: self.settings.sofaSparkles) }
         }
         self.recorder = recorder
     }

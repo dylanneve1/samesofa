@@ -161,6 +161,16 @@ public enum ControlMessage: Codable, Equatable, Sendable {
     case notesState(NotesState)
     /// Either side, only while both said yes: something its own user said.
     case noteLine(text: String, at: Date)
+    // Since 1.6: chat (Chat.swift). Older apps cannot decode these and ignore them; this copy
+    // only chats with a partner that said `chatHello`.
+    /// Either side, when the control channel opens: "I can chat" (and what).
+    case chatHello(ChatFeatures)
+    /// Either side: a chat message. Words and links on "control"; a GIF's announcement on "chat", just before its parts.
+    case chat(ChatMessage)
+    /// Either side, on the "chat" channel: part `index` of the GIF of message `id`.
+    case chatGifPart(id: String, index: Int, data: Data)
+    /// Either side: this person is typing (true, said again every few seconds) or stopped (false).
+    case chatTyping(Bool)
 
     /// 1: SameSofa 1.0 to 1.2.0. 2: 1.2.1 (reconnecting in the same room,
     /// seeks that drop queued chunks). 3: 1.3 (rooms without a film, changing

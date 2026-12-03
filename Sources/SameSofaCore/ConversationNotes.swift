@@ -35,9 +35,11 @@ public struct ConversationNotes: Codable, Equatable, Sendable {
     public var summarizer: String?
     /// Why there is no summary (no Apple Intelligence on this Mac, ...).
     public var summaryUnavailable: String?
+    /// One sweet line about the evening by the on-device model (1.6, only with Sofa sparkles on).
+    public var evening: String?
 
     public init(transcript: [TranscriptLine] = [], summary: String? = nil, topics: [String] = [], todos: [String] = [], moments: [String] = [],
-                films: [String] = [], summarizer: String? = nil, summaryUnavailable: String? = nil) {
+                films: [String] = [], summarizer: String? = nil, summaryUnavailable: String? = nil, evening: String? = nil) {
         self.transcript = transcript
         self.summary = summary
         self.topics = topics
@@ -46,9 +48,10 @@ public struct ConversationNotes: Codable, Equatable, Sendable {
         self.films = films
         self.summarizer = summarizer
         self.summaryUnavailable = summaryUnavailable
+        self.evening = evening
     }
 
-    enum CodingKeys: String, CodingKey { case transcript, summary, topics, todos, moments, films, summarizer, summaryUnavailable }
+    enum CodingKeys: String, CodingKey { case transcript, summary, topics, todos, moments, films, summarizer, summaryUnavailable, evening }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -60,6 +63,7 @@ public struct ConversationNotes: Codable, Equatable, Sendable {
         films = (try? c.decodeIfPresent([String].self, forKey: .films)) ?? []
         summarizer = try? c.decodeIfPresent(String.self, forKey: .summarizer)
         summaryUnavailable = try? c.decodeIfPresent(String.self, forKey: .summaryUnavailable)
+        evening = try? c.decodeIfPresent(String.self, forKey: .evening)
     }
 
     /// The transcript as the model (and a person) reads it: "Me: ...", "Sam: ...".

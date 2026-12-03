@@ -81,6 +81,8 @@ struct SettingsView: View {
 
             NotesSettingsSection()
 
+            SparklesSettingsSection()
+
             Section {
                 TextField("Server address", text: $settings.serverURL, prompt: Text(AppSettings.placeholderServer))
                     .textFieldStyle(.roundedBorder)
@@ -272,5 +274,39 @@ struct NotesSettingsSection: View {
             Label(summaryProblem.map { "Summaries: \($0)" } ?? "Summaries: Apple Intelligence, on this Mac", systemImage: summaryProblem == nil ? "checkmark.circle" : "info.circle")
                 .font(.caption)
         } header: { Text("Conversation notes") }
+    }
+}
+
+/// Settings ▸ Sofa sparkles (1.6): off unless switched on here; hidden features where the on-device model isn't there.
+struct SparklesSettingsSection: View {
+    @EnvironmentObject var settings: AppSettings
+    @State private var problem = SofaSparkles.unavailableReason
+    @State private var asking = false
+
+    var body: some View {
+        Section {
+            Toggle("Sofa sparkles ✨", isOn: Binding(get: { settings.sofaSparkles }, set: { on in
+                if on { asking = true } else { settings.sofaSparkles = false }
+            }))
+            .disabled(problem != nil && !settings.sofaSparkles)
+            .confirmationDialog("Switch on Sofa sparkles?", isPresented: $asking) {
+                Button("Switch On") { settings.sofaSparkles = true }
+                Button("Not Now", role: .cancel) {}
+            } message: {
+                Text("Apple Intelligence on this Mac suggests things to talk about and film trivia when you ask in the chat, and adds a line about your evening to the report when you had conversation notes. It runs on this Mac only and can be wrong.")
+            }
+            Text("""
+                Little extras in the chat (✨): a conversation spark (a light question about the film you're watching, \
+                or a sweet one when there's no film) and a bit of film trivia, clearly marked as AI-generated and possibly wrong. \
+                With conversation notes on, the report after a call gets one sweet line about your evening. \
+                Everything is made by Apple Intelligence's on-device model on this Mac: it is told only the film's title \
+                (and, for the evening's line, the notes you both agreed to), never your chat, and nothing is sent anywhere. \
+                Sparks and trivia appear only on your screen until you choose to send them.
+                """)
+                .font(.caption).foregroundStyle(.secondary)
+            Label(problem.map { "On-device model: \($0)" } ?? "On-device model: Apple Intelligence, on this Mac",
+                  systemImage: problem == nil ? "checkmark.circle" : "xmark.circle")
+                .font(.caption)
+        } header: { Text("Sofa sparkles") }
     }
 }

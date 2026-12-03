@@ -128,6 +128,10 @@ public final class Party: ObservableObject {
     public let partnerNoteLines = PassthroughSubject<TranscriptLine, Never>()
     /// A new control channel is open (a new call or a reconnect): things worth saying again can be said.
     public let controlReady = PassthroughSubject<Void, Never>()
+    /// The chat of this call (1.6).
+    public let chat = ChatSession()
+    /// The "chat" channel of the current call (GIFs), if the partner can chat.
+    private var chatChannel: ControlChannel?
     public func sendNotesState(_ state: NotesState) { control?.send(.notesState(state)) }
     public func sendNoteLine(_ text: String, at: Date) { control?.send(.noteLine(text: text, at: at)) }
 
@@ -282,6 +286,8 @@ public final class Party: ObservableObject {
         }
         playback.systemSpatialAudio = settings.systemSpatialAudio
         playback.send = { [weak self] message in self?.control?.send(message) }
+        chat.sendControl = { [weak self] message in self?.control?.send(message) }
+        chat.chatChannel = { [weak self] in self?.chatChannel }
         // Re-publish the playback controller's changes so SwiftUI views observing the party update.
         playback.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         signaling.onEvent = { [weak self] event in self?.handle(event) }
@@ -1095,6 +1101,9 @@ public final class Party: ObservableObject {
         pingTimer = nil
         control?.close()
         control = nil
+        chatChannel?.close()
+        chatChannel = nil
+        chat.connectionLost()
         sender?.detach()
         nextSender?.stop()
         nextSender = nil
@@ -1111,6 +1120,7 @@ public final class Party: ObservableObject {
 
     private func partnerLeft() {
         partnerNotes = nil
+        chat.partnerGone()
         versionNote = nil
         partnerVersion = nil
         filmAnnounced = false
@@ -1143,6 +1153,7 @@ public final class Party: ObservableObject {
         control.send(.pair(.available))
         sendMediaState()
         controlReady.send()
+        chat.connectionOpened()
         if role == .host {
             // Nothing the guest says about a film counts until it has said which film it is on.
             turn.connectionReset()
@@ -1320,8 +1331,28 @@ public final class Party: ObservableObject {
             guard Self.reactionEmoji.contains(emoji) else { return }
             reactionsReceived += 1
             showReaction(emoji, fromPartner: true)
+        case .chatHello:
+            chat.receive(message, onChatChannel: false)
+            // Host: a partner that can chat gets the GIF channel (once per call).
+            if role == .host, chat.canChat, chatChannel == nil, let channel = call?.openChatChannel() {
+                attachChat(channel)
+            }
+        case .chat, .chatTyping, .chatGifPart:
+            chat.receive(message, onChatChannel: false)
         case .bye:
             partnerLeft()
+        }
+    }
+
+    /// The "chat" channel of this call: only chat messages are taken from it.
+    private func attachChat(_ channel: RTCDataChannel) {
+        chatChannel?.close()
+        let playback = self.playback
+        chatChannel = ControlChannel(channel: channel, now: { playback.localNow() }) { [weak self] message, _ in
+            switch message {
+            case .chat, .chatGifPart, .chatTyping: self?.chat.receive(message, onChatChannel: true)
+            default: break
+            }
         }
     }
 
@@ -1518,6 +1549,11 @@ extension Party: CallSessionDelegate {
         }
     }
 
+    public func call(_ call: CallSession, chatChannelOpened channel: RTCDataChannel) {
+        guard call === self.call, role == .guest else { return }
+        attachChat(channel)
+    }
+
     public func call(_ call: CallSession, remoteVideoTrack track: RTCVideoTrack) {
         guard call === self.call else { return }
         remoteVideoTrack = track
@@ -1589,6 +1625,11 @@ final class ControlChannel: NSObject, RTCDataChannelDelegate {
             queue.removeFirst()
         }
     }
+
+    /// Messages waiting to be handed to the channel.
+    var queued: Int { queue.count }
+    /// Bytes handed to the channel and not yet sent.
+    var bufferedAmount: UInt64 { channel.bufferedAmount }
 
     func close() {
         ChannelRelay.attach(channel, to: nil)

@@ -53,12 +53,16 @@ final class StatsModel: ObservableObject {
     @Published private(set) var summarizing: Set<UUID> = []
 
     /// Sums up a call's notes on this Mac (Apple Intelligence if there is one), then keeps them with the call.
-    func summarize(_ record: SessionRecord) {
+    /// `sparkles`: Sofa sparkles is on, so the evening also gets one sweet line from the on-device model.
+    func summarize(_ record: SessionRecord, sparkles: Bool = false) {
         guard let notes = record.conversation else { return }
         summarizing.insert(record.id)
         let partner = record.partnerName ?? "Partner"
         Task { @MainActor in
-            let done = await NotesSummarizer.summarize(notes, partnerName: partner)
+            var done = await NotesSummarizer.summarize(notes, partnerName: partner)
+            if sparkles, SofaSparkles.isAvailable {
+                done.evening = await SofaSparkles.eveningLine(done, partnerName: partner)
+            }
             self.summarizing.remove(record.id)
             // Deleted meanwhile (or all stats cleared): stays deleted.
             guard var current = self.store.sessions.first(where: { $0.id == record.id }), current.conversation != nil else { return }
@@ -703,6 +707,11 @@ struct SessionReportCard: View {
                 if summarizing {
                     HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("📝 Summing up your notes on this Mac…").font(.caption) }
                 } else if let summary = notes.summary {
+                    if let evening = notes.evening {
+                        Text("✨ " + evening).font(.callout.italic()).foregroundStyle(Theme.accent)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help("A line about your evening by the on-device model (Sofa sparkles)")
+                    }
                     Text("📝 " + summary).font(.callout).lineLimit(5).fixedSize(horizontal: false, vertical: true)
                     if !notes.todos.isEmpty {
                         Text(notes.todos.prefix(3).map { "☐ \($0)" }.joined(separator: "\n")).font(.caption).foregroundStyle(Theme.secondaryText)
@@ -913,6 +922,9 @@ struct NotesDetails: View {
             if stats.summarizing.contains(record.id) {
                 HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Summing up on this Mac…").font(.caption) }
             } else if let summary = notes.summary {
+                if let evening = notes.evening {
+                    Text("✨ " + evening).font(.callout.italic()).foregroundStyle(Theme.accent).fixedSize(horizontal: false, vertical: true)
+                }
                 Text(summary).font(.callout).fixedSize(horizontal: false, vertical: true)
             } else if let reason = notes.summaryUnavailable {
                 Text(reason).font(.caption).foregroundStyle(Theme.secondaryText).fixedSize(horizontal: false, vertical: true)

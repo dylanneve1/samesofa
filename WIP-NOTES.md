@@ -1,3 +1,52 @@
+# WIP notes: features-1.6 (2026-12-03)
+
+Branch `features-1.6` from `stats-1.5` @ 05fb412 (1.5.3). Chat, GIFs, Sofa sparkles. Built and tested
+on the mac-mini only; **not installed anywhere, not run against a real call**. No PR opened.
+
+## What's in it
+- **Chat** (`SameSofaCore/Chat.swift`, `SameSofaKit/ChatSession.swift`, `SameSofa/ChatViews.swift`):
+  new optional `ControlMessage` cases `chatHello`, `chat`, `chatGifPart`, `chatTyping` (protocol version
+  stays 3). Words, links and typing go on "control"; GIF announcements + 32 KB parts go on a new
+  `"chat"` data channel the host opens only after the guest said `chatHello`, so a 1.5.x peer never
+  sees it and playback messages never queue behind a GIF. Parts are paced (only while the channel's
+  buffer is under 64 KB). Receiver: `GifAssembler` (size cap 2 MB, ≤4 in flight, part sizes checked,
+  SHA-256 checked, GIF magic checked, stalled ones dropped after 30 s). `ChatMessage.sanitized()` caps
+  text (1000), drops non-http(s) links and silly GIF descriptions, clamps future timestamps.
+  UI: 💬 button with unread badge (next to the heart), T toggles, panel bottom-left, peek toast when
+  closed, typing dots, times. Kept per call in memory only (not written to disk).
+- **GIFs**: drop a .gif / choose / paste a GIF / paste a GIF's https address (GIPHY page URLs mapped
+  to media.giphy.com). The **sender's** Mac fetches a pasted address (ephemeral session, 2 MB cap,
+  must be a GIF) and sends the bytes; the receiver never fetches anything; non-GIF addresses are sent
+  as clickable links. **No search**: `SameSofaKit/GifSearch.swift` has the provider protocol + a
+  Keychain store (`GifSearchKey`, service `app.samesofa.gif-search`) and the steps to plug in a
+  Tenor/GIPHY provider once there is a key.
+- **Sofa sparkles** (`SameSofaKit/SofaSparkles.swift`, prompts in `SameSofaCore/Sparks.swift`):
+  Settings ▸ Sofa sparkles (off by default; confirmation dialog; disabled with the reason where
+  Foundation Models isn't available). Chat ✨ menu: conversation spark (film title from the file name
+  via `FilmTitle.clean`, else sweet generic prompts; built-in list as fallback) and film trivia (labelled
+  "AI-generated on this Mac: may be wrong"); both shown only locally until "Ask"/"Share".
+  After-call report: `ConversationNotes.evening`, one sweet line, only when notes exist (both partners
+  consented) and sparkles is on. Model is told the film title only (never chat); evening line sees the
+  notes summary (or transcript when there's no summary).
+
+## Tests (mac-mini, macOS 27.0.1)
+- `swift test`: SameSofaCoreTests 166/166 (20 new in ChatTests.swift: round trips, **unknown messages
+  decode to nil and are dropped**, older messages keep their wire shape, part size < 64 KB, sanitizing,
+  input/GIPHY parsing, GIF bytes, assembler order/damage/limits/stall, log unread/typing/GIF memory cap,
+  typing signal, burst cap, time labels, film titles, prompts, evening line back-compat).
+- SameSofaVideoTests: 7/8. `testFrameTimeBudget` (Vision blur mask ≤ 25 ms) fails on the mini today
+  (28–33 ms) **and fails identically on an untouched checkout of 05fb412**: environmental, not 1.6.
+- New integration: `samesofa-itest --chat-test film.mp4` (33 checks, see Sources/samesofa-itest/ChatSuite.swift),
+  `--sparkles-test 1` (real on-device model). Full ~/samesofa/w-stats-run/tests.sh results in the report.
+
+## Worth checking by hand
+- Chat between two real Macs (1.6 ↔ 1.6) and 1.6 ↔ 1.5.3 (should say "needs 1.6 for chat", nothing else changes).
+- Dragging a GIF out of Safari/Messages onto the chat; Paste GIF after "Copy Image" in a browser.
+- The T shortcut and that typing in the chat box never triggers player shortcuts (space, arrows, M, C...).
+- Sparkles on a Mac with Apple Intelligence; the toggle disabled with a reason on one without.
+
+---
+
 # WIP notes: stats-1.5 (paused 2026-11-29 19:46 at Dylan's request)
 
 ## Where it stopped

@@ -114,6 +114,12 @@ if let film = args["stats-test"], let server = args["server"].flatMap(URL.init(s
     RoomSuite(server: server).runStats(film: URL(fileURLWithPath: film))
 }
 if args["notes-test"] != nil, let server = args["server"].flatMap(URL.init(string:)) { RoomSuite(server: server).runNotes() }
+// Sofa sparkles (1.6) with the real on-device model (see SparklesSuite.swift).
+if args["sparkles-test"] != nil { SparklesSuite.run() }
+// Chat (1.6): words, typing, GIFs both ways while a film plays, a reconnect, an older partner (see ChatSuite.swift).
+if let film = args["chat-test"], let server = args["server"].flatMap(URL.init(string:)) {
+    RoomSuite(server: server).runChat(film: URL(fileURLWithPath: film))
+}
 
 guard let server = args["server"].flatMap(URL.init(string:)), let filmPath = args["film"] else {
     print("usage: samesofa-itest --server ws://127.0.0.1:8787 --film test.mp4 [--soak seconds] [--throttle bytesPerSecond]")

@@ -73,6 +73,19 @@ struct PartyView: View {
                 .opacity(showChrome ? 1 : 0)
                 .animation(.easeInOut(duration: 0.3), value: showChrome)
 
+                if together, model.chatShown {
+                    // The chat: bottom left, above the controls, out of the bubble's corner.
+                    ChatPanel(party: party, chat: party.chat, partnerName: partnerName)
+                        .padding(.leading, 22).padding(.bottom, filmOnScreen ? 104 : 120)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                } else if together, let peek = chatPeek {
+                    ChatPeek(entry: peek, partnerName: partnerName) { withAnimation(.spring(duration: 0.3)) { model.chatShown = true } }
+                        .padding(.leading, 22).padding(.bottom, filmOnScreen ? 104 : 120)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
                 if model.nerdStatsShown {
                     // Stats for nerds: under the top bar, out of the bubble's corner.
                     NerdStatsOverlay(monitor: party.monitor, party: party) { model.nerdStatsShown = false }
@@ -141,7 +154,19 @@ struct PartyView: View {
         // Full readings only while the overlay is on screen.
         .onChange(of: model.nerdStatsShown) { _, shown in party.monitor.detailed = shown }
         .animation(.easeInOut(duration: 0.2), value: model.nerdStatsShown)
+        .animation(.spring(duration: 0.3), value: model.chatShown)
+        .animation(.spring(duration: 0.3), value: chatPeek?.id)
+        // A message while the chat is closed: a peek for a few seconds (and the badge on the chat button).
+        .onReceive(party.chat.arrivals) { entry in
+            guard !model.chatShown else { return }
+            chatPeek = entry
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { if chatPeek?.id == entry.id { chatPeek = nil } }
+        }
+        .onChange(of: model.chatShown) { _, shown in if shown { chatPeek = nil } }
     }
+
+    @State private var chatPeek: ChatEntry?
+    private var partnerName: String { model.pairing.controller.partner?.name ?? "Your partner" }
 
     /// A film has been on in this room already (the next one is "another film").
     @State private var hadFilm = false
@@ -492,6 +517,9 @@ struct PartyView: View {
                 if party.phase == .together { model.reactionsPanelShown.toggle(); poke(); return nil }
                 return event
             case 14: model.effectsPanelShown.toggle(); poke(); return nil  // E: camera effects
+            case 17:                                                      // T: the chat
+                if party.phase == .together { withAnimation(.spring(duration: 0.3)) { model.chatShown.toggle() }; poke(); return nil }
+                return event
             case 34: model.nerdStatsShown.toggle(); return nil            // I: stats for nerds
             case 11:                                                      // B: the video bubble
                 if film { withAnimation(.spring(duration: 0.3)) { bubbleVisible.toggle() }; poke(); return nil }

@@ -49,10 +49,13 @@ public protocol CallSessionDelegate: AnyObject {
     func call(_ call: CallSession, remoteVideoTrack track: RTCVideoTrack)
     /// "ice connected", "peer connected" and the like, as they happen (diagnostics, tests).
     func call(_ call: CallSession, logged state: String)
+    /// The "chat" channel (1.6): GIFs, opened by the host once the guest said it can chat.
+    func call(_ call: CallSession, chatChannelOpened channel: RTCDataChannel)
 }
 
 public extension CallSessionDelegate {
     func call(_ call: CallSession, logged state: String) {}
+    func call(_ call: CallSession, chatChannelOpened channel: RTCDataChannel) {}
 }
 
 /// One WebRTC peer connection: camera + microphone both ways, a "control"
@@ -226,6 +229,20 @@ public final class CallSession: NSObject, RTCPeerConnectionDelegate {
     private func hand(_ channel: RTCDataChannel) {
         if channel.label == "control" { delegate?.call(self, controlChannelOpened: channel) }
         if FileInfo.isFilmChannel(channel.label) { delegate?.call(self, fileChannelOpened: channel) }
+        if channel.label == Self.chatLabel { delegate?.call(self, chatChannelOpened: channel) }
+    }
+
+    /// The label of the chat's channel (1.6). Copies before 1.6 never see it: it is only opened for a partner that can chat.
+    public static let chatLabel = "chat"
+
+    /// Host: the chat's channel for GIFs (no renegotiation; the guest is handed it like a film channel).
+    public func openChatChannel() -> RTCDataChannel? {
+        guard let pc else { return nil }
+        let config = RTCDataChannelConfiguration()
+        config.isOrdered = true
+        guard let channel = pc.dataChannel(forLabel: Self.chatLabel, configuration: config) else { return nil }
+        ChannelRelay.install(on: channel)
+        return channel
     }
 
     /// Host: a channel for another film on the same connection (nothing is

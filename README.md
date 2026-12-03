@@ -60,6 +60,31 @@ sync, with the call in a little floating bubble over the film.
 *(Screenshots use a generated test film and a generated stand-in camera
 picture.)*
 
+### New in 1.6
+
+- **Chat** (T, or the 💬 button next to the heart): a small panel at the bottom
+  left of the call with bubbles, times, an unread badge on the button, a peek at a
+  message that arrives while it's closed, and "… is typing". Messages travel only
+  over the call's own encrypted connection, straight between your two Macs; they
+  are kept for the call and forgotten when it ends.
+- **GIFs in the chat**: drop a GIF on the chat, choose one (GIF ▸ Choose a GIF…),
+  paste one (GIF ▸ Paste GIF), or paste a GIF's web address (a GIPHY page works
+  too). GIFs up to 2 MB are sent as pictures and play in the bubble. A GIF's web
+  address is fetched by *your* Mac, the one you pasted it into, and the picture is
+  sent; your partner's Mac never fetches anything. Anything else is sent as a link
+  they can click. There is no GIF search yet: it needs a Tenor or GIPHY key (the
+  code is ready for one, kept in the Keychain).
+- **Sofa sparkles ✨** (Settings ▸ Sofa sparkles; off until you switch it on, and
+  only on Macs with Apple Intelligence): in the chat's ✨ menu, a *conversation
+  spark* (a light question about the film you're watching, or a sweet one when
+  there's no film) and *film trivia*, marked as AI-generated and possibly wrong.
+  Both appear only on your screen until you send them. With conversation notes on,
+  the report after a call also gets one sweet line about your evening. All of it is
+  made by Apple's on-device model on your Mac; it is told only the film's title
+  (and, for the evening's line, the notes you both agreed to), never your chat.
+- Partners on 1.5 or older see none of it and nothing changes for them; the chat
+  says "Nyika's SameSofa needs 1.6 for chat".
+
 ### New in 1.5
 
 - **Our sofa** (Window ▸ Our Sofa, ⇧⌘Y, or the link on the first screen): time

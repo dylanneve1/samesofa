@@ -253,6 +253,7 @@ struct ShortcutsView: View {
         ("E", "Camera effects: background and look"),
         ("H", "Send a heart"),
         ("R", "Reactions"),
+        ("T", "Chat"),
         ("B", "Hide or show the video bubble (during a film)"),
         ("I", "Stats for nerds: connection, sync, echo canceller"),
         ("Esc", "Leave full screen"),
