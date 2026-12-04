@@ -222,6 +222,11 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     // MARK: Main thread only
 
     private var engine: AVAudioEngine?
+    /// The microphone's own engine, when the chosen microphone is not the system's default input. On macOS one
+    /// engine's input and output share a single device unit: choosing another microphone on it moved the output
+    /// with it, and the start failed (-10875 with a USB dongle or Bluetooth headphones as the default input).
+    private var captureEngine: AVAudioEngine?
+    private var captureObserver: NSObjectProtocol?
     private var voiceNode: AVAudioSourceNode?
     private var sinkNode: AVAudioSinkNode?
     private var configurationObserver: NSObjectProtocol?
@@ -378,7 +383,9 @@ public final class AudioHub: NSObject, RTCAudioDevice {
     /// sound output is (a copy only: the film's sound is not touched).
     public var wantsFilmReference: Bool { mode == .synthetic || cancelFilm.value }
     /// A call is running and the microphone is being cleaned.
-    public var microphoneActive: Bool { mode == .live && recording.value && sinkNode != nil && engine?.isRunning == true }
+    public var microphoneActive: Bool {
+        mode == .live && recording.value && sinkNode != nil && engine?.isRunning == true && captureEngine?.isRunning != false
+    }
     /// What became of the microphone the last time the call's audio was started.
     public private(set) var microphoneState = MicrophoneState.notStarted {
         didSet { if microphoneState != oldValue { onRouteChange?() } }
@@ -453,6 +460,7 @@ public final class AudioHub: NSObject, RTCAudioDevice {
 
     deinit {
         routeTimer?.invalidate()
+        captureEngine?.stop()
         engine?.stop()
         if let canceller { SSEchoCancellerDestroy(canceller) }
         playoutScratch.deallocate()
@@ -639,7 +647,10 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         logEchoFigures()
         guard mode == .live, supervisionForTesting, wanted else { return }
         guard let engine, engine.isRunning else { start(); return }
-        if microphoneRetryDue {
+        if let captureEngine, !captureEngine.isRunning {
+            // The microphone's own engine stopped (its device went away or changed): build both again.
+            engineConfigurationChanged()
+        } else if microphoneRetryDue {
             // Without the microphone, and its wait is over: try it again (if it still fails, straight back without it).
             engineConfigurationChanged()
         } else if let builtFor, builtFor != AudioDeviceSignature.current(pinnedInput: inputDeviceForTesting, choice: microphoneChoice) {
@@ -687,6 +698,10 @@ public final class AudioHub: NSObject, RTCAudioDevice {
                 delegate?.notifyAudioOutputInterrupted()
             }
         }
+        if let captureObserver { NotificationCenter.default.removeObserver(captureObserver) }
+        captureObserver = nil
+        captureEngine?.stop()
+        captureEngine = nil
         engine?.stop()
         engine = nil
         erleTenths.value = -1
@@ -755,12 +770,17 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         var processing = false, ducking: String?
         var startedRate = 0, startedChannels = 0
         let route = OutputDevice.currentRoute()
+        // Without voice processing, a microphone other than the default input records on an engine of its own.
+        let ownEngine = !voiceProcessing && microphone == .working && signature.input != nil
+            && signature.input != AudioObject.defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
+        let micEngine = ownEngine ? AVAudioEngine() : engine
+        if ownEngine { self.captureEngine = micEngine }
         let exception = SSCatchException {
             if !voiceProcessing, microphone == .working, let device = signature.input {
                 // The microphone is chosen first, before anything else is connected. If it cannot be, nothing is
                 // recorded from the system's default instead (with Bluetooth headphones that is the headset's
                 // microphone, which switches it to telephone quality and kept the call's audio from starting).
-                if !InputDevice.select(device, for: engine.inputNode) {
+                if !InputDevice.select(device, for: micEngine.inputNode) {
                     selectionFailed = true
                     return
                 }
@@ -793,7 +813,7 @@ public final class AudioHub: NSObject, RTCAudioDevice {
             self.voiceNode = voice
 
             if microphone == .working, let device = signature.input {
-                let input = engine.inputNode
+                let input = micEngine.inputNode
                 // Voice processing: its processed side. Without: the chosen device's own format (see connectionFormat).
                 let format: AVAudioFormat? = processing ? input.outputFormat(forBus: 0) : InputDevice.connectionFormat(for: input)
                 if let inputFormat = format, inputFormat.sampleRate > 0, inputFormat.channelCount > 0 {
@@ -809,8 +829,8 @@ public final class AudioHub: NSObject, RTCAudioDevice {
                         let sink = AVAudioSinkNode { [weak self] timestamp, frames, abl in
                             self?.captured(frames: Int(frames), timestamp: timestamp, abl: abl) ?? noErr
                         }
-                        engine.attach(sink)
-                        engine.connect(input, to: sink, format: inputFormat)
+                        micEngine.attach(sink)
+                        micEngine.connect(input, to: sink, format: inputFormat)
                         self.sinkNode = sink
                         summary = AudioDevices.info(device, scope: kAudioDevicePropertyScopeInput).transport.rawValue
                         startedRate = Int(inputFormat.sampleRate)
@@ -832,6 +852,18 @@ public final class AudioHub: NSObject, RTCAudioDevice {
             ) { [weak self] _ in self?.engineConfigurationChanged() }
             engine.prepare()
             do { try engine.start() } catch { thrown = error }
+            if thrown == nil, micEngine !== engine {
+                if self.sinkNode == nil {
+                    // No microphone after all (no format, unusable): no second engine.
+                    self.captureEngine = nil
+                } else {
+                    self.captureObserver = NotificationCenter.default.addObserver(
+                        forName: .AVAudioEngineConfigurationChange, object: micEngine, queue: .main
+                    ) { [weak self] _ in self?.engineConfigurationChanged() }
+                    micEngine.prepare()
+                    do { try micEngine.start() } catch { thrown = error }
+                }
+            }
         }
         if let exception { return exception }
         if selectionFailed {
@@ -922,12 +954,13 @@ public final class AudioHub: NSObject, RTCAudioDevice {
         if let sinkNode {
             result.inputFormat = inputFormatSummary
             result.inputDevice = inputSummary
-            let input = engine.inputNode
+            let micEngine = captureEngine ?? engine
+            let input = micEngine.inputNode
             result.voiceProcessingOff = result.voiceProcessingOff && !input.isVoiceProcessingEnabled
             if input.isVoiceProcessingEnabled {
                 result.otherAudioDucking = Self.duckingName(input.voiceProcessingOtherAudioDuckingConfiguration.duckingLevel)
             }
-            let targets = engine.outputConnectionPoints(for: input, outputBus: 0)
+            let targets = micEngine.outputConnectionPoints(for: input, outputBus: 0)
             var onlySink = !targets.isEmpty && targets.allSatisfy { $0.node === sinkNode }
             // And nothing but the voice feeds the mixer.
             let mixer = engine.mainMixerNode
