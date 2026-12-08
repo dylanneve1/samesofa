@@ -15,10 +15,40 @@ final class AudioRoutingTests: XCTestCase {
         XCTAssertEqual(kind("Kitchen Speaker", .bluetooth), .speakers)
         XCTAssertEqual(kind("USB Headset", .usb, input: true), .headphones)
         XCTAssertEqual(kind("Gaming Dongle", .usb, input: true), .headphones)
+        // USB dongles of wireless headsets: headphones whether or not Core Audio shows their microphone on the same device.
+        XCTAssertEqual(kind("EPOS BTD 800 III", .usb, input: true), .headphones)
+        XCTAssertEqual(kind("EPOS BTD 800 III", .usb), .headphones)
+        XCTAssertEqual(kind("Jabra Link 380", .usb), .headphones)
+        XCTAssertEqual(kind("Poly BT700", .usb), .headphones)
+        XCTAssertEqual(kind("Sennheiser BTD 600", .usb), .headphones)
+        XCTAssertEqual(kind("EPOS BTD 800 III", .other), .headphones)
+        XCTAssertEqual(kind("EPOS BTD 800 III", .bluetooth), .headphones)
+        XCTAssertEqual(kind("DisplayLink USB Device", .usb), .speakers)
+        XCTAssertFalse(EchoCancellationMode.appleVoiceProcessing.usesVoiceProcessing(output: kind("EPOS BTD 800 III", .usb), microphone: true))
         XCTAssertEqual(kind("Studio Display Speakers", .usb), .speakers)
         XCTAssertEqual(kind("USB DAC", .usb), .speakers)
         XCTAssertEqual(kind("LG TV", .hdmi), .speakers)
         XCTAssertEqual(kind("Living Room", .airPlay), .speakers)
+    }
+
+    func testRetryBackoff() {
+        XCTAssertEqual(RetryBackoff.delay(afterFailures: 0), 0)
+        XCTAssertEqual((1...7).map { RetryBackoff.delay(afterFailures: $0) }, [1, 2, 4, 8, 16, 30, 30])
+        XCTAssertEqual(RetryBackoff.delay(afterFailures: 10_000), 30)
+    }
+
+    func testFailureMemoryBacksOffPerDevices() {
+        var memory = FailureMemory<String>()
+        XCTAssertTrue(memory.allowed("a", now: 0))
+        XCTAssertEqual(memory.failed("a", now: 0, base: 30, maximum: 300), 30)
+        XCTAssertFalse(memory.allowed("a", now: 29))
+        XCTAssertTrue(memory.allowed("b", now: 1), "other devices are not held back")
+        XCTAssertTrue(memory.allowed("a", now: 30))
+        XCTAssertEqual(memory.failed("a", now: 30, base: 30, maximum: 300), 60)
+        XCTAssertEqual((0..<6).map { _ in memory.failed("a", now: 100, base: 30, maximum: 300) }.last, 300)
+        memory.succeeded("a")
+        XCTAssertTrue(memory.allowed("a", now: 100))
+        XCTAssertEqual(memory.failures("a"), 0)
     }
 
     func testStereoFoldDown() {
@@ -102,6 +132,16 @@ final class AudioRoutingTests: XCTestCase {
         // A chosen device that is gone: automatic.
         XCTAssertEqual(MicrophoneChoice.device(uid: "gone").pick(systemDefault: headset, all: all), builtIn)
         XCTAssertNil(MicrophoneChoice.automatic.pick(systemDefault: nil, all: []))
+        // A USB dongle carrying a wireless headset (EPOS BTD 800): the built-in microphone, as for Bluetooth.
+        let dongle = C(id: 4, uid: "epos-btd", transport: .usb, channels: 1, name: "EPOS BTD 800")
+        XCTAssertEqual(MicrophoneChoice.automatic.pick(systemDefault: dongle, all: [builtIn, dongle]), builtIn)
+        let jabraLink = C(id: 5, uid: "jabra-link", transport: .usb, channels: 1, name: "Jabra Link 380")
+        XCTAssertEqual(MicrophoneChoice.automatic.pick(systemDefault: jabraLink, all: [builtIn, jabraLink]), builtIn)
+        // A wired USB headset or microphone keeps its own microphone.
+        let wired = C(id: 6, uid: "wired", transport: .usb, channels: 1, name: "Jabra Evolve 40")
+        XCTAssertEqual(MicrophoneChoice.automatic.pick(systemDefault: wired, all: [builtIn, wired]), wired)
+        // Chosen explicitly, the dongle is used.
+        XCTAssertEqual(MicrophoneChoice.device(uid: "epos-btd").pick(systemDefault: builtIn, all: [builtIn, dongle]), dongle)
         for choice in [MicrophoneChoice.automatic, .systemDefault, .device(uid: "x:y")] {
             XCTAssertEqual(MicrophoneChoice(stored: choice.stored), choice)
         }

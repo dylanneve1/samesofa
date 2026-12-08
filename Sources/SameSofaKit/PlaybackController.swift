@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import os
 import SameSofaCore
 
 /// Test hook: every buffer of film sound exactly as the player goes on to
@@ -70,6 +71,42 @@ public final class PlaybackController: ObservableObject {
     private let hub: AudioHub
     /// Shared clock = local clock + offset (0 on the host).
     public internal(set) var clockOffset: Double = 0
+    /// Guest: the clock estimate's best round trip and how far off it can be at most (seconds, diagnostics).
+    public internal(set) var clockRoundTrip: Double = 0
+    public internal(set) var clockUncertainty: Double = 0
+
+    // MARK: Diagnostics (the "sync" log, 1.5.2)
+
+    static let syncLog = Logger(subsystem: "app.samesofa", category: "sync")
+    /// Seeks made to correct the gap to the timeline (not asked for by anyone).
+    public private(set) var correctionSeekCount = 0
+    /// Times the film starved here (stalled) while playing.
+    public private(set) var stallCount = 0
+    private var stallStartedAt: Double?
+    private var lastSyncLogAt: Double = 0
+    /// The sound output and what Core Audio says about its latency (refreshed when the output changes).
+    public private(set) var outputLatencyReading = OutputLatency.Reading(seconds: 0, transport: .other)
+    /// Extra delay of this Mac's sound beyond what the player makes up for
+    /// (a manual trim for headphones that under-report their latency):
+    /// `defaults write app.samesofa.mac SameSofaAudioDelayMs -int 120`. 0 by default.
+    public var extraOutputLatency: Double {
+        get { engine.outputLatency }
+        set { engine.outputLatency = max(-0.5, min(0.5, newValue)) }
+    }
+
+    /// How far this side's film is from the timeline right now (seconds, positive: ahead), nil when not playing.
+    public var offsetFromTimeline: Double? {
+        guard !seeking, localNow() > pendingStartUntil else { return nil }
+        return engine.offset(actualPosition: currentTime, now: sharedNow)
+    }
+
+    /// Guest: how far this side's film is from the host's, from the last heartbeat (seconds, positive: ahead).
+    public func offsetFromPartner(roundTrip: Double) -> Double? {
+        guard let remote = remoteActual, engine.effectivePlaying, !seeking, localNow() > pendingStartUntil else { return nil }
+        let age = sharedNow - remote.sharedTime
+        guard age >= 0, age < 3 else { return nil }
+        return currentTime - engine.outputLatency - (remote.position + age + roundTrip / 2)
+    }
     var send: ((ControlMessage) -> Void)?
     /// Guest only: is there enough film downloaded ahead of `position`?
     var hasEnoughAhead: ((Double) -> Bool)?
@@ -85,6 +122,7 @@ public final class PlaybackController: ObservableObject {
     private var lastHeartbeat: Double = 0
     private var correctionSeeks: [Double] = []
     private var observers: [NSKeyValueObservation] = []
+    private var stallObserver: NSObjectProtocol?
 
     public init(role: PeerRole, hub: AudioHub) {
         engine = SyncEngine(role: role)
@@ -95,6 +133,8 @@ public final class PlaybackController: ObservableObject {
         // output; nothing of ours sits in between.
         player.volume = hub.filmVolume
         if hub.mode == .synthetic { player.isMuted = true }
+        engine.outputLatency = max(-0.5, min(0.5, Double(UserDefaults.standard.integer(forKey: "SameSofaAudioDelayMs")) / 1000))
+        outputLatencyReading = OutputLatency.current()
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
     }
@@ -173,6 +213,10 @@ public final class PlaybackController: ObservableObject {
                 self.hasVideo = !videoTracks.isEmpty
                 self.quality = quality
                 self.frameRate = frameRate
+                self.stallObserver.map(NotificationCenter.default.removeObserver)
+                self.stallObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self] _ in
+                    self?.playerStalled()
+                }
                 self.observers = [item.observe(\.status) { [weak self] item, _ in
                     // Only for the item the player holds now: a film replaced or unloaded in the meantime must not count as loaded.
                     DispatchQueue.main.async { if item.status == .readyToPlay, self?.player.currentItem === item { self?.isLoaded = true; self?.apply() } }
@@ -185,6 +229,13 @@ public final class PlaybackController: ObservableObject {
     /// The sound output changed. If nothing listens to the film yet, start
     /// listening (once; it is never removed again for this film).
     public func soundOutputChanged() {
+        let before = outputLatencyReading
+        outputLatencyReading = OutputLatency.current()
+        if outputLatencyReading != before {
+            Self.syncLog.log("sync output changed: \(self.outputLatencyReading.transport.rawValue, privacy: .public), latency \(Int((self.outputLatencyReading.seconds * 1000).rounded()), privacy: .public) ms (was \(before.transport.rawValue, privacy: .public), \(Int((before.seconds * 1000).rounded()), privacy: .public) ms)")
+            // The player rebuilds its sound for the new output: check the gap again at once.
+            lastCorrectionAt = 0
+        }
         guard hub.wantsFilmReference, let item = player.currentItem, item.audioMix == nil, let mix = listening?() else { return }
         listening = nil
         item.audioMix = mix
@@ -212,6 +263,8 @@ public final class PlaybackController: ObservableObject {
         loadGeneration += 1
         listening = nil
         player.pause()
+        stallObserver.map(NotificationCenter.default.removeObserver)
+        stallObserver = nil
         player.replaceCurrentItem(with: nil)
         setFilmClock(nil)
         frameRate = 0
@@ -375,7 +428,8 @@ public final class PlaybackController: ObservableObject {
         if anchorLocal > local + 0.03 {
             // Scheduled start: be at the right frame and start at the same instant as the other side.
             startSynced(atLocal: anchorLocal)
-        } else if abs(currentTime - target) > 0.5 {
+        } else if abs(currentTime - engine.outputLatency - target) > 0.5 {
+            logSeek("far off when the timeline changed", gap: currentTime - engine.outputLatency - target)
             startSynced(atLocal: local + 0.5)
         } else {
             setRate(1)
@@ -389,7 +443,7 @@ public final class PlaybackController: ObservableObject {
     private func startSynced(atLocal startLocal: Double, attempt: Int = 0) {
         let timeline = engine.timeline
         let startShared = startLocal + clockOffset
-        let position = engine.targetPosition(at: startShared)
+        let position = engine.targetPosition(at: startShared) + engine.outputLatency
         nudge.reset()
         setRate(0)
         pendingStartUntil = startLocal + 0.4
@@ -400,6 +454,7 @@ public final class PlaybackController: ObservableObject {
             Log.debug("\(self.engine.role) seek done after \(String(format: "%.2f", local - began)) s, start in \(String(format: "%.2f", startLocal - local)) s")
             if local > startLocal - 0.01 {
                 guard attempt < 4 else { self.setRate(1); return }
+                Self.syncLog.log("sync start: the seek took \(Int(((local - began) * 1000).rounded()), privacy: .public) ms, past the start time; trying again with a longer lead (attempt \(attempt + 1, privacy: .public))")
                 let took = local - began
                 self.startSynced(atLocal: local + min(3, max(0.5, took * 1.5)), attempt: attempt + 1)
                 return
@@ -459,6 +514,7 @@ public final class PlaybackController: ObservableObject {
         }
 
         checkBuffering(now: now, local: local, actual: actual)
+        logSyncIfDue(local: local)
 
         // Drift correction, at most every half second and not mid-seek/start.
         guard !seeking, local > pendingStartUntil, local - lastCorrectionAt >= 0.5 else { return }
@@ -477,6 +533,8 @@ public final class PlaybackController: ObservableObject {
                 if hostSlipTicks >= 2 {
                     hostSlipTicks = 0
                     reanchorCount += 1
+                    let gap = Int(((actual - engine.outputLatency - engine.targetPosition(at: now)) * 1000).rounded())
+                    Self.syncLog.log("sync host: the player slipped \(gap, privacy: .public) ms; moving the timeline to it")
                     send?(.timeline(engine.reanchor(now: now, actualPosition: actual)))
                 }
             } else if let speed = nudge.adjust(to: rate) {
@@ -485,23 +543,29 @@ public final class PlaybackController: ObservableObject {
                 // small disturbance in itself.
                 nudgeCount += 1
                 setRate(Float(speed))
+                let gap = Int(((actual - engine.outputLatency - engine.targetPosition(at: now)) * 1000).rounded())
+                Self.syncLog.log("sync nudge: speed \(speed, format: .fixed(precision: 4), privacy: .public) for a gap of \(gap, privacy: .public) ms")
             }
         case .seek(let target):
             nudge.reset()
             hostSlipTicks = 0
             guard local - lastSeekAt > 1.5 else { return }
             if engine.effectivePlaying {
+                let gap = actual - engine.outputLatency - engine.targetPosition(at: now)
                 // Falling behind because the film hasn't arrived yet is buffering,
                 // not drift: seeking forward into missing data would just stall again.
                 correctionSeeks = correctionSeeks.filter { local - $0 < 8 } + [local]
                 if !(hasEnoughAhead?(target) ?? true) || correctionSeeks.count >= 3 {
                     correctionSeeks.removeAll()
+                    Self.syncLog.log("sync hold: \(Int((gap * 1000).rounded()), privacy: .public) ms off and the film is not here yet (or keeps slipping); holding both sides")
                     holdCount += 1
                     _ = engine.setLocalBuffering(true, now: now, actualPosition: actual)
                     send?(.buffering(true, position: actual))
                     apply()
                     return
                 }
+                correctionSeekCount += 1
+                logSeek("correction", gap: gap)
                 startSynced(atLocal: local + 0.5)
             } else {
                 seekPrecisely(to: target, thenPlay: false)
@@ -528,7 +592,8 @@ public final class PlaybackController: ObservableObject {
             var starved = !ready && engine.role == .guest
             if engine.effectivePlaying, !seeking, local > pendingStartUntil {
                 if let watch = stallWatch, abs(actual - watch.position) < 0.05 {
-                    if local - watch.since > 1.0, !(hasEnoughAhead?(actual) ?? true) || item?.isPlaybackBufferEmpty == true { starved = true }
+                    // 1.5.2: half a second (was 1): the other side plays on meanwhile, and that is heard.
+                    if local - watch.since > 0.5, !(hasEnoughAhead?(actual) ?? true) || item?.isPlaybackBufferEmpty == true { starved = true }
                     if local - watch.since > 3.0 { starved = true }
                 } else {
                     stallWatch = (actual, local)
@@ -537,6 +602,7 @@ public final class PlaybackController: ObservableObject {
                 stallWatch = nil
             }
             if starved {
+                beginStall(position: actual, why: ready ? "no progress" : "not ready")
                 holdCount += 1
                 _ = engine.setLocalBuffering(true, now: now, actualPosition: actual)
                 send?(.buffering(true, position: actual))
@@ -546,6 +612,7 @@ public final class PlaybackController: ObservableObject {
             let enough = ready && (hasEnoughAhead?(actual) ?? true)
             if enough {
                 stallWatch = nil
+                endStall(position: actual)
                 let restart = engine.setLocalBuffering(false, now: now, actualPosition: actual)
                 send?(.buffering(false, position: actual))
                 if let restart { send?(.timeline(restart)) }
@@ -558,5 +625,59 @@ public final class PlaybackController: ObservableObject {
     func startBuffering() {
         _ = engine.setLocalBuffering(true, now: sharedNow, actualPosition: 0)
         publishState()
+    }
+    // MARK: Stalls and the sync log (1.5.2)
+
+    /// The player says it ran out of film: hold both sides at once instead
+    /// of noticing a second later (meanwhile the other side plays on, and
+    /// the restart then has to go back further).
+    private func playerStalled() {
+        guard player.currentItem != nil, engine.effectivePlaying, !engine.localBuffering, !seeking else { return }
+        let local = localNow()
+        guard local > pendingStartUntil else { return }
+        let actual = currentTime
+        beginStall(position: actual, why: "the player stalled")
+        holdCount += 1
+        _ = engine.setLocalBuffering(true, now: sharedNow, actualPosition: actual)
+        send?(.buffering(true, position: actual))
+        apply()
+    }
+
+    private func beginStall(position: Double, why: StaticString) {
+        stallCount += 1
+        stallStartedAt = localNow()
+        Self.syncLog.log("sync stall at \(position, format: .fixed(precision: 2), privacy: .public) s (\(String(describing: why), privacy: .public)); holding both sides")
+    }
+
+    private func endStall(position: Double) {
+        // (Waiting for the film before it first plays is not a stall.)
+        guard let started = stallStartedAt else { return }
+        let lasted = localNow() - started
+        stallStartedAt = nil
+        Self.syncLog.log("sync stall over at \(position, format: .fixed(precision: 2), privacy: .public) s after \(Int((lasted * 1000).rounded()), privacy: .public) ms")
+    }
+
+    private func logSeek(_ reason: StaticString, gap: Double) {
+        Self.syncLog.log("sync seek (\(String(describing: reason), privacy: .public)): \(Int((gap * 1000).rounded()), privacy: .public) ms off at \(self.currentTime, format: .fixed(precision: 2), privacy: .public) s")
+    }
+
+    /// Every 10 s while a film is meant to play: the figures needed to tell
+    /// from the log afterwards whether the two sides were together.
+    /// 99999 stands for "no figure" (not playing, no heartbeat yet).
+    private func logSyncIfDue(local: Double) {
+        guard engine.timeline.playing, local - lastSyncLogAt >= 10 else { return }
+        lastSyncLogAt = local
+        let ms = { (v: Double?) -> Int in v.map { Int(($0 * 1000).rounded()) } ?? 99999 }
+        let role = engine.role == .host ? "host" : "guest"
+        let position = currentTime
+        let vsTimeline = ms(offsetFromTimeline)
+        let vsHost = engine.role == .guest ? ms(offsetFromPartner(roundTrip: clockRoundTrip)) : 0
+        let clock = clockOffset * 1000
+        let rtt = ms(clockRoundTrip), uncertainty = ms(clockUncertainty)
+        let speed = Double(player.rate)
+        let route = outputLatencyReading
+        let latency = ms(route.seconds), trim = ms(engine.outputLatency)
+        let (nudges, seeks, reanchors, holds, stalls, held) = (nudgeCount, correctionSeekCount, reanchorCount, holdCount, stallCount, engine.isHeld)
+        Self.syncLog.log("sync \(role, privacy: .public) at \(position, format: .fixed(precision: 1), privacy: .public) s: vs timeline \(vsTimeline, privacy: .public) ms, vs host \(vsHost, privacy: .public) ms, clock offset \(clock, format: .fixed(precision: 1), privacy: .public) ms, rtt \(rtt, privacy: .public) ms, uncertainty \(uncertainty, privacy: .public) ms, speed \(speed, format: .fixed(precision: 4), privacy: .public), nudges \(nudges, privacy: .public), correction seeks \(seeks, privacy: .public), reanchors \(reanchors, privacy: .public), holds \(holds, privacy: .public), stalls \(stalls, privacy: .public), held \(held, privacy: .public), output \(route.transport.rawValue, privacy: .public) latency \(latency, privacy: .public) ms, trim \(trim, privacy: .public) ms")
     }
 }

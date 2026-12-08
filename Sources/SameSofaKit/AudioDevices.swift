@@ -3,7 +3,7 @@ import CoreAudio
 import SameSofaCore
 
 /// Small Core Audio property reads.
-private enum AudioObject {
+enum AudioObject {
     static func value<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
                          scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, default initial: T) -> T? {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
@@ -155,7 +155,7 @@ public enum AudioDevices {
     public static func preferredInput(_ choice: MicrophoneChoice = .automatic) -> AudioDeviceInfo? {
         let current = defaultInput(), all = inputs()
         func candidate(_ info: AudioDeviceInfo) -> MicrophoneChoice.Candidate {
-            .init(id: info.id, uid: info.uid, transport: info.transport, channels: info.channels)
+            .init(id: info.id, uid: info.uid, transport: info.transport, channels: info.channels, name: info.name)
         }
         guard let picked = choice.pick(systemDefault: current.map(candidate), all: all.map(candidate)) else { return nil }
         return all.first { $0.id == picked.id } ?? current
@@ -279,5 +279,49 @@ enum ChannelLayoutReader {
         case kAudioChannelLabel_CenterSurround, kAudioChannelLabel_TopCenterSurround: return .centreSurround
         default: return .other
         }
+    }
+}
+
+/// How long the Mac's sound output takes from the moment audio is handed
+/// to it to the moment it is heard, as Core Audio reports it: the device's
+/// latency, its safety offset, its stream's latency and one I/O buffer. A
+/// Bluetooth headset typically reports 100 to 250 ms, built-in speakers a
+/// few ms. AVPlayer already starts its sound that much earlier, so the two
+/// sides line up by themselves; the figure goes to the sync log, so that a
+/// gap someone hears can be told apart from one the app measures.
+public enum OutputLatency {
+    public struct Reading: Equatable, Sendable {
+        public var seconds: Double
+        public var transport: OutputRoute.Transport
+        public init(seconds: Double, transport: OutputRoute.Transport) {
+            self.seconds = seconds
+            self.transport = transport
+        }
+    }
+
+    public static func current() -> Reading {
+        guard let device = AudioObject.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return Reading(seconds: 0, transport: .other) }
+        return reading(device)
+    }
+
+    static func reading(_ device: AudioDeviceID) -> Reading {
+        let scope = kAudioDevicePropertyScopeOutput
+        let rate = AudioObject.value(device, kAudioDevicePropertyNominalSampleRate, default: Float64(0)) ?? 0
+        let transport = transportKind(AudioObject.transport(device))
+        guard rate > 0 else { return Reading(seconds: 0, transport: transport) }
+        var frames = Double(AudioObject.value(device, kAudioDevicePropertyLatency, scope: scope, default: UInt32(0)) ?? 0)
+        frames += Double(AudioObject.value(device, kAudioDevicePropertySafetyOffset, scope: scope, default: UInt32(0)) ?? 0)
+        frames += Double(AudioObject.value(device, kAudioDevicePropertyBufferFrameSize, scope: scope, default: UInt32(0)) ?? 0)
+        frames += Double(firstStreamLatency(device, scope: scope))
+        return Reading(seconds: frames / rate, transport: transport)
+    }
+
+    private static func firstStreamLatency(_ device: AudioDeviceID, scope: AudioObjectPropertyScope) -> UInt32 {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size >= UInt32(MemoryLayout<AudioStreamID>.size) else { return 0 }
+        var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &streams) == noErr, let first = streams.first else { return 0 }
+        return AudioObject.value(first, kAudioStreamPropertyLatency, default: UInt32(0)) ?? 0
     }
 }

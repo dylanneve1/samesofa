@@ -68,10 +68,38 @@ struct PartyView: View {
                 VStack(spacing: 0) {
                     topBar
                     Spacer()
-                    if filmOnScreen { controlBar }
+                    if filmOnScreen { controlBar(width: geo.size.width) }
                 }
                 .opacity(showChrome ? 1 : 0)
                 .animation(.easeInOut(duration: 0.3), value: showChrome)
+
+                if together, model.chatShown {
+                    // The chat: bottom left, above the controls, out of the bubble's corner.
+                    ChatPanel(party: party, chat: party.chat, partnerName: partnerName)
+                        .padding(.leading, 22).padding(.bottom, filmOnScreen ? 104 : 120)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                } else if together, let peek = chatPeek {
+                    ChatPeek(entry: peek, partnerName: partnerName) { withAnimation(.spring(duration: 0.3)) { model.chatShown = true } }
+                        .padding(.leading, 22).padding(.bottom, filmOnScreen ? 104 : 120)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
+                if model.nerdStatsShown {
+                    // Stats for nerds: under the top bar, out of the bubble's corner.
+                    NerdStatsOverlay(monitor: party.monitor, party: party) { model.nerdStatsShown = false }
+                        .padding(.leading, 22).padding(.top, 96)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .transition(.opacity)
+                }
+
+                if let notes = model.notes, party.phase == .together {
+                    // Always on screen while notes run (not with the controls that fade): both of you see it.
+                    NotesIndicator(notes: notes, partnerName: model.pairing.controller.partner?.name ?? "Your partner")
+                        .padding(.top, 6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
 
                 CursorHider(hidden: !showChrome).frame(width: 0, height: 0)
             }
@@ -117,9 +145,28 @@ struct PartyView: View {
         .onAppear {
             if party.sharedFilm != nil { hadFilm = true }
             installKeys()
+            party.monitor.detailed = model.nerdStatsShown
         }
-        .onDisappear { removeKeys() }
+        .onDisappear {
+            removeKeys()
+            party.monitor.detailed = false
+        }
+        // Full readings only while the overlay is on screen.
+        .onChange(of: model.nerdStatsShown) { _, shown in party.monitor.detailed = shown }
+        .animation(.easeInOut(duration: 0.2), value: model.nerdStatsShown)
+        .animation(.spring(duration: 0.3), value: model.chatShown)
+        .animation(.spring(duration: 0.3), value: chatPeek?.id)
+        // A message while the chat is closed: a peek for a few seconds (and the badge on the chat button).
+        .onReceive(party.chat.arrivals) { entry in
+            guard !model.chatShown else { return }
+            chatPeek = entry
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { if chatPeek?.id == entry.id { chatPeek = nil } }
+        }
+        .onChange(of: model.chatShown) { _, shown in if shown { chatPeek = nil } }
     }
+
+    @State private var chatPeek: ChatEntry?
+    private var partnerName: String { model.pairing.controller.partner?.name ?? "Your partner" }
 
     /// A film has been on in this room already (the next one is "another film").
     @State private var hadFilm = false
@@ -303,8 +350,9 @@ struct PartyView: View {
 
     // MARK: Bottom controls
 
-    private var controlBar: some View {
+    private func controlBar(width: CGFloat) -> some View {
         let enabled = (party.phase == .together || party.role == .host) && filmOnScreen
+        let layout = ControlBarLayout(width: width, subtitles: playback.hasSubtitles)
         return VStack(spacing: 10) {
             ScrubBar(position: scrubbing ?? playback.position, duration: playback.duration,
                      available: party.role == .guest ? party.transferFraction : 1,
@@ -321,19 +369,27 @@ struct PartyView: View {
                 .buttonStyle(CircleButtonStyle(prominent: true))
                 .help(playback.intendsToPlay ? "Pause for both of you (space)" : "Play for both of you (space)")
                 .accessibilityLabel(playback.intendsToPlay ? "Pause" : "Play")
-                Button { playback.skip(by: -10) } label: {
-                    Image(systemName: "gobackward.10").font(.system(size: 17)).frame(width: 38, height: 38)
-                }.buttonStyle(CircleButtonStyle()).help("Back 10 seconds (←)").accessibilityLabel("Back 10 seconds")
-                Button { playback.skip(by: 10) } label: {
-                    Image(systemName: "goforward.10").font(.system(size: 17)).frame(width: 38, height: 38)
-                }.buttonStyle(CircleButtonStyle()).help("Forward 10 seconds (→)").accessibilityLabel("Forward 10 seconds")
+                if layout.skips {
+                    Button { playback.skip(by: -10) } label: {
+                        Image(systemName: "gobackward.10").font(.system(size: 17)).frame(width: 38, height: 38)
+                    }.buttonStyle(CircleButtonStyle()).help("Back 10 seconds (←)").accessibilityLabel("Back 10 seconds")
+                    Button { playback.skip(by: 10) } label: {
+                        Image(systemName: "goforward.10").font(.system(size: 17)).frame(width: 38, height: 38)
+                    }.buttonStyle(CircleButtonStyle()).help("Forward 10 seconds (→)").accessibilityLabel("Forward 10 seconds")
+                }
                 Text("\(timeString(scrubbing ?? playback.position)) / \(timeString(playback.duration))")
                     .font(.system(size: 14, weight: .medium).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .fixedSize()
                 Spacer(minLength: 10)
-                VolumeControl(icon: "film", value: $party.filmVolume, help: "Film volume")
-                VolumeControl(icon: "person.wave.2", value: $party.voiceVolume, help: "Your partner's voice")
-                Divider().frame(height: 26).overlay(Color.white.opacity(0.2))
+                if layout.compactVolume {
+                    CompactVolumeButton(party: party)
+                } else {
+                    VolumeControl(icon: "film", value: $party.filmVolume, help: "Film volume")
+                    VolumeControl(icon: "person.wave.2", value: $party.voiceVolume, help: "Your partner's voice")
+                    Divider().frame(height: 26).overlay(Color.white.opacity(0.2))
+                }
                 if playback.hasSubtitles {
                     ToggleButton(on: playback.subtitlesOn, onIcon: "captions.bubble.fill", offIcon: "captions.bubble",
                                  help: playback.subtitlesOn ? "Hide subtitles" : "Show subtitles") { playback.setSubtitles(!playback.subtitlesOn) }
@@ -343,9 +399,11 @@ struct PartyView: View {
                 ToggleButton(on: party.cameraOn, onIcon: "video.fill", offIcon: "video.slash.fill",
                              help: party.cameraOn ? "Turn your camera off (C)" : "Turn your camera on (C)") { party.cameraOn.toggle() }
                 CallExtrasButtons(party: party)
-                ToggleButton(on: bubbleVisible, onIcon: "person.crop.square.fill", offIcon: "person.crop.square",
-                             help: bubbleVisible ? "Hide the video bubble (B)" : "Show the video bubble (B)") {
-                    withAnimation(.spring(duration: 0.3)) { bubbleVisible.toggle() }
+                if layout.bubbleToggle {
+                    ToggleButton(on: bubbleVisible, onIcon: "person.crop.square.fill", offIcon: "person.crop.square",
+                                 help: bubbleVisible ? "Hide the video bubble (B)" : "Show the video bubble (B)") {
+                        withAnimation(.spring(duration: 0.3)) { bubbleVisible.toggle() }
+                    }
                 }
                 Button { showQuality.toggle() } label: {
                     Image(systemName: "info.circle").font(.system(size: 17)).frame(width: 38, height: 38)
@@ -353,7 +411,7 @@ struct PartyView: View {
                 .buttonStyle(CircleButtonStyle())
                 .help("Playback quality")
                 .accessibilityLabel("Playback quality")
-                .popover(isPresented: $showQuality, arrowEdge: .top) { QualityView(party: party, playback: playback) }
+                .popover(isPresented: $showQuality, arrowEdge: .top) { QualityView(party: party, playback: playback, nerds: $model.nerdStatsShown) }
                 Button { toggleFullScreen() } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 16)).frame(width: 38, height: 38)
                 }
@@ -459,6 +517,10 @@ struct PartyView: View {
                 if party.phase == .together { model.reactionsPanelShown.toggle(); poke(); return nil }
                 return event
             case 14: model.effectsPanelShown.toggle(); poke(); return nil  // E: camera effects
+            case 17:                                                      // T: the chat
+                if party.phase == .together { withAnimation(.spring(duration: 0.3)) { model.chatShown.toggle() }; poke(); return nil }
+                return event
+            case 34: model.nerdStatsShown.toggle(); return nil            // I: stats for nerds
             case 11:                                                      // B: the video bubble
                 if film { withAnimation(.spring(duration: 0.3)) { bubbleVisible.toggle() }; poke(); return nil }
                 return event
@@ -842,6 +904,8 @@ struct CodeChip: View {
 struct QualityView: View {
     @ObservedObject var party: Party
     @ObservedObject var playback: PlaybackController
+    /// "Stats for nerds" over the call.
+    var nerds: Binding<Bool>?
 
     private func origin(_ converted: Bool?) -> String {
         switch converted {
@@ -899,6 +963,17 @@ struct QualityView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(note)
             }
+            if let nerds {
+                Divider()
+                Toggle(isOn: nerds) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Stats for nerds (I)")
+                        Text("Connection, video and sound both ways, sync between the Macs, echo canceller, CPU.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+            }
         }
         .padding(18)
         .frame(width: 430, alignment: .leading)
@@ -916,6 +991,8 @@ struct QualityView: View {
             return ("No microphone found", "Your partner can't hear you. Connect a microphone or headset; SameSofa picks it up within a couple of seconds.")
         case .accessDenied:
             return ("macOS isn't letting SameSofa use the microphone", "Your partner can't hear you. Allow it in System Settings ▸ Privacy & Security ▸ Microphone, then leave and join again.")
+        case .unavailable(let reason):
+            return ("Microphone unavailable", "Your partner can't hear you, but you can hear them (\(reason)). SameSofa tries the microphone again by itself; choosing the built-in microphone in System Settings ▸ Sound ▸ Input usually fixes it.")
         case .unusable(let reason):
             return ("This microphone can't be used", "Your partner can't hear you (\(reason)). Choose another microphone in System Settings ▸ Sound ▸ Input, or unplug this one and plug it back in.")
         }

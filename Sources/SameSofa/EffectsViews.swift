@@ -255,7 +255,7 @@ private struct FloatingReaction: View {
     }
 }
 
-/// The wand (camera effects) and heart (reactions) buttons, with their panels.
+/// The wand (camera effects), heart (reactions) and chat buttons, with their panels.
 struct CallExtrasButtons: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var party: Party
@@ -283,5 +283,7 @@ struct CallExtrasButtons: View {
         .popover(isPresented: $model.reactionsPanelShown, arrowEdge: .top) {
             ReactionsPanel(party: party) { model.reactionsPanelShown = false }
         }
+        ChatButton(chat: party.chat, size: size)
+            .disabled(party.phase != .together)
     }
 }

@@ -41,6 +41,7 @@ public enum EchoCancellationMode: String, CaseIterable, Sendable {
 /// Which microphone a call records from. The system's default is never changed.
 public enum MicrophoneChoice: Equatable, Hashable, Sendable {
     /// The default microphone, except that a Bluetooth headset's microphone
+    /// (or one reached through a USB wireless-headset dongle)
     /// is passed over for a built-in one: recording from the headset switches
     /// it to its telephone mode (HFP), in which the film sounds poor and the
     /// microphone often doesn't work at all.
@@ -74,12 +75,28 @@ public enum MicrophoneChoice: Equatable, Hashable, Sendable {
         public var uid: String
         public var transport: OutputRoute.Transport
         public var channels: Int
-        public init(id: UInt32, uid: String, transport: OutputRoute.Transport, channels: Int) {
+        /// The device's name, only used to recognise wireless-headset dongles.
+        public var name: String
+        public init(id: UInt32, uid: String, transport: OutputRoute.Transport, channels: Int, name: String = "") {
             self.id = id
             self.uid = uid
             self.transport = transport
             self.channels = channels
+            self.name = name
         }
+
+        /// Recording from this microphone puts a wireless headset into its
+        /// telephone mode: a Bluetooth headset, or a USB dongle that carries
+        /// one (EPOS BTD 800, Jabra Link 380, Poly BT700), which macOS sees
+        /// as a plain USB device.
+        public var relaysWirelessHeadset: Bool {
+            if transport == .bluetooth { return true }
+            guard transport == .usb else { return false }
+            let words = name.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            return words.contains { Self.dongleWords.contains($0) }
+        }
+
+        static let dongleWords: Set<String> = ["btd", "link", "dongle", "bt600", "bt700", "bt800", "wireless", "bluetooth"]
     }
 
     /// The microphone to record from, given the system's default and every device that can record.
@@ -93,7 +110,7 @@ public enum MicrophoneChoice: Equatable, Hashable, Sendable {
             return MicrophoneChoice.automatic.pick(systemDefault: current, all: all)
         case .automatic:
             guard let current, current.channels > 0 else { return usable.first { $0.transport == .builtIn } }
-            guard current.transport == .bluetooth else { return current }
+            guard current.relaysWirelessHeadset else { return current }
             return usable.first { $0.transport == .builtIn } ?? current
         }
     }
@@ -121,12 +138,26 @@ public struct OutputRoute: Equatable, Sendable {
 
     public static let unknown = OutputRoute(name: "Unknown output", transport: .other)
 
-    static let headphoneWords = ["headphone", "headset", "earphone", "earbud", "airpods", "buds"]
+    static let headphoneWords = ["headphone", "headset", "earphone", "earbud", "airpods", "buds", "earpods"]
+    /// Whole words in the names of headsets and of the USB dongles that carry
+    /// a wireless headset ("EPOS BTD 800 III", "Jabra Link 380", "Poly BT700").
+    static let headsetNameWords: Set<String> = [
+        "btd", "link", "epos", "jabra", "sennheiser", "plantronics", "poly", "evolve", "evolve2",
+        "hyperx", "arctis", "steelseries", "corsair", "razer", "bt600", "bt700", "dongle", "wireless",
+    ]
     static let speakerWords = ["speaker", "display", "monitor", "soundbar", "homepod"]
+
+    /// The name says headphones or a headset.
+    var saysHeadphones: Bool {
+        let lower = name.lowercased()
+        if Self.headphoneWords.contains(where: { lower.contains($0) }) { return true }
+        let words = lower.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        return words.contains { Self.headsetNameWords.contains($0) }
+    }
 
     public var kind: OutputKind {
         let lower = name.lowercased()
-        let saysHeadphones = Self.headphoneWords.contains { lower.contains($0) }
+        let saysHeadphones = self.saysHeadphones
         let saysSpeakers = Self.speakerWords.contains { lower.contains($0) }
         switch transport {
         case .builtIn:
@@ -143,6 +174,49 @@ public struct OutputRoute: Equatable, Sendable {
             return saysHeadphones ? .headphones : .speakers
         }
     }
+}
+
+/// How long to wait before trying to start the call's audio again after
+/// `failures` failed attempts in a row: 1 s, 2 s, 4 s ... at most 30 s, so
+/// that no device that refuses to start can keep Core Audio busy.
+public enum RetryBackoff {
+    public static let minimum = 1.0
+    public static let maximum = 30.0
+
+    public static func delay(afterFailures failures: Int) -> Double {
+        guard failures > 0 else { return 0 }
+        return min(maximum, minimum * pow(2, Double(min(failures - 1, 16))))
+    }
+}
+
+/// Failures of something, remembered per key (a set of devices), with a
+/// time before which it is not tried again: `base`, twice that, ... at most `maximum`.
+public struct FailureMemory<Key: Hashable & Sendable>: Sendable {
+    private struct Entry: Sendable {
+        var failures: Int
+        var retryAt: Double
+    }
+
+    private var entries: [Key: Entry] = [:]
+
+    public init() {}
+
+    /// It may be tried now.
+    public func allowed(_ key: Key, now: Double) -> Bool { (entries[key]?.retryAt ?? 0) <= now }
+
+    public func failures(_ key: Key) -> Int { entries[key]?.failures ?? 0 }
+
+    /// Records a failure; returns how long until it may be tried again.
+    @discardableResult
+    public mutating func failed(_ key: Key, now: Double, base: Double, maximum: Double) -> Double {
+        let failures = (entries[key]?.failures ?? 0) + 1
+        let delay = min(maximum, base * pow(2, Double(min(failures - 1, 16))))
+        entries[key] = Entry(failures: failures, retryAt: now + delay)
+        return delay
+    }
+
+    public mutating func succeeded(_ key: Key) { entries[key] = nil }
+    public mutating func removeAll() { entries.removeAll() }
 }
 
 /// Where one channel of a film's sound track sits in the room.

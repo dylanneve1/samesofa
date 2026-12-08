@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import os
 import SameSofaCore
 import SameSofaVideo
 import WebRTC
@@ -116,6 +117,26 @@ public final class Party: ObservableObject {
     private var dropGrace: DispatchWorkItem?
     private var rateMark: (time: Date, bytes: Double)?
     private var smoothedRate: Double = 0
+
+    /// The film transfer's speed (bytes per second, smoothed; 0 when nothing is moving).
+    public var transferRate: Double { transferFraction < 1 ? smoothedRate : 0 }
+    /// Reactions as they are sent or arrive (the evening's report counts them).
+    public let reactionEvents = PassthroughSubject<(emoji: String, fromPartner: Bool), Never>()
+    /// Conversation notes: what the partner said about them (nil: nothing, which counts as no).
+    @Published public private(set) var partnerNotes: NotesState?
+    /// Conversation notes: lines the partner's Mac wrote down (only sent while both agreed).
+    public let partnerNoteLines = PassthroughSubject<TranscriptLine, Never>()
+    /// A new control channel is open (a new call or a reconnect): things worth saying again can be said.
+    public let controlReady = PassthroughSubject<Void, Never>()
+    /// The chat of this call (1.6).
+    public let chat = ChatSession()
+    /// The "chat" channel of the current call (GIFs), if the partner can chat.
+    private var chatChannel: ControlChannel?
+    public func sendNotesState(_ state: NotesState) { control?.send(.notesState(state)) }
+    public func sendNoteLine(_ text: String, at: Date) { control?.send(.noteLine(text: text, at: at)) }
+
+    /// Connection and quality readings (the session report; "Stats for nerds").
+    public private(set) lazy var monitor = CallMonitor(party: self)
 
     private func noteTransfer(_ fraction: Double) {
         guard let info = sharedFilm, info.size > 0 else { return }
@@ -265,6 +286,8 @@ public final class Party: ObservableObject {
         }
         playback.systemSpatialAudio = settings.systemSpatialAudio
         playback.send = { [weak self] message in self?.control?.send(message) }
+        chat.sendControl = { [weak self] message in self?.control?.send(message) }
+        chat.chatChannel = { [weak self] in self?.chatChannel }
         // Re-publish the playback controller's changes so SwiftUI views observing the party update.
         playback.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         signaling.onEvent = { [weak self] event in self?.handle(event) }
@@ -1078,6 +1101,9 @@ public final class Party: ObservableObject {
         pingTimer = nil
         control?.close()
         control = nil
+        chatChannel?.close()
+        chatChannel = nil
+        chat.connectionLost()
         sender?.detach()
         nextSender?.stop()
         nextSender = nil
@@ -1093,6 +1119,8 @@ public final class Party: ObservableObject {
     }
 
     private func partnerLeft() {
+        partnerNotes = nil
+        chat.partnerGone()
         versionNote = nil
         partnerVersion = nil
         filmAnnounced = false
@@ -1124,6 +1152,8 @@ public final class Party: ObservableObject {
         control.send(.hello(role: role, protocolVersion: ControlMessage.protocolVersion))
         control.send(.pair(.available))
         sendMediaState()
+        controlReady.send()
+        chat.connectionOpened()
         if role == .host {
             // Nothing the guest says about a film counts until it has said which film it is on.
             turn.connectionReset()
@@ -1136,6 +1166,12 @@ public final class Party: ObservableObject {
             // From the moment the channel is open: the first exchanges happen before the film starts to fill the link.
             control.onOpen = { [weak self, weak control] in
                 guard let self, let control, control === self.control else { return }
+                // A new connection (perhaps another route, perhaps after a sleep): measure the clocks afresh.
+                // The offset in use stays until the first new exchange replaces it.
+                if self.clock.hasEstimate {
+                    PlaybackController.syncLog.log("sync clock: new connection; forgetting \(self.clock.sampleCount, privacy: .public) old exchanges (offset was \(self.playback.clockOffset * 1000, format: .fixed(precision: 1), privacy: .public) ms)")
+                }
+                self.clock.reset()
                 self.startClockSync()
             }
         }
@@ -1174,6 +1210,12 @@ public final class Party: ObservableObject {
             refreshVersionNote()
         case .pair(let message):
             if message == .available { partnerCanPair = true } else { pairMessages.send(message) }
+        case .notesState(let state):
+            partnerNotes = state
+        case .noteLine(let text, let at):
+            // Only taken while the partner says notes are on (it says so before any line).
+            guard partnerNotes?.on == true, !text.isEmpty else { return }
+            partnerNoteLines.send(TranscriptLine(speaker: .partner, text: String(text.prefix(2000)), at: at))
         case .fileInfo(let info):
             guard role == .guest else { return }
             if receiver != nil, info.film == nil || info.film == guestFilm {
@@ -1269,8 +1311,14 @@ public final class Party: ObservableObject {
             control?.send(.pong(t0: t0, t1: receivedAt ?? now, hold: receivedAt.map { max(0, now - $0) }))
         case .pong(let t0, let t1, let hold):
             clock.add(t0: t0, t1: t1, t2: receivedAt ?? playback.localNow(), hold: hold ?? 0)
+            let before = playback.clockOffset
             playback.clockOffset = legacyClockEstimate ? clock.shortestRoundTripOffset : clock.offset
             clockRoundTrip = clock.bestRoundTrip ?? 0
+            playback.clockRoundTrip = clockRoundTrip
+            playback.clockUncertainty = clock.uncertainty ?? 0
+            if abs(playback.clockOffset - before) > 0.02, clock.sampleCount > 1 {
+                PlaybackController.syncLog.log("sync clock: offset moved \((self.playback.clockOffset - before) * 1000, format: .fixed(precision: 1), privacy: .public) ms to \(self.playback.clockOffset * 1000, format: .fixed(precision: 1), privacy: .public) ms (rtt \(Int((self.clockRoundTrip * 1000).rounded()), privacy: .public) ms)")
+            }
         case .preparing(let fraction):
             if role == .guest, receiver == nil {
                 choosingFilm = false
@@ -1283,8 +1331,28 @@ public final class Party: ObservableObject {
             guard Self.reactionEmoji.contains(emoji) else { return }
             reactionsReceived += 1
             showReaction(emoji, fromPartner: true)
+        case .chatHello:
+            chat.receive(message, onChatChannel: false)
+            // Host: a partner that can chat gets the GIF channel (once per call).
+            if role == .host, chat.canChat, chatChannel == nil, let channel = call?.openChatChannel() {
+                attachChat(channel)
+            }
+        case .chat, .chatTyping, .chatGifPart:
+            chat.receive(message, onChatChannel: false)
         case .bye:
             partnerLeft()
+        }
+    }
+
+    /// The "chat" channel of this call: only chat messages are taken from it.
+    private func attachChat(_ channel: RTCDataChannel) {
+        chatChannel?.close()
+        let playback = self.playback
+        chatChannel = ControlChannel(channel: channel, now: { playback.localNow() }) { [weak self] message, _ in
+            switch message {
+            case .chat, .chatGifPart, .chatTyping: self?.chat.receive(message, onChatChannel: true)
+            default: break
+            }
         }
     }
 
@@ -1320,6 +1388,7 @@ public final class Party: ObservableObject {
 
     private func showReaction(_ emoji: String, fromPartner: Bool) {
         let reaction = Reaction(emoji: emoji, fromPartner: fromPartner)
+        reactionEvents.send((emoji, fromPartner))
         if reactions.count >= 12 { reactions.removeFirst() }
         reactions.append(reaction)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.reactionLifetime) { [weak self] in
@@ -1480,6 +1549,11 @@ extension Party: CallSessionDelegate {
         }
     }
 
+    public func call(_ call: CallSession, chatChannelOpened channel: RTCDataChannel) {
+        guard call === self.call, role == .guest else { return }
+        attachChat(channel)
+    }
+
     public func call(_ call: CallSession, remoteVideoTrack track: RTCVideoTrack) {
         guard call === self.call else { return }
         remoteVideoTrack = track
@@ -1551,6 +1625,11 @@ final class ControlChannel: NSObject, RTCDataChannelDelegate {
             queue.removeFirst()
         }
     }
+
+    /// Messages waiting to be handed to the channel.
+    var queued: Int { queue.count }
+    /// Bytes handed to the channel and not yet sent.
+    var bufferedAmount: UInt64 { channel.bufferedAmount }
 
     func close() {
         ChannelRelay.attach(channel, to: nil)

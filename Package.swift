@@ -59,6 +59,11 @@ let package = Package(
                 "CAudioTap",
                 "CEchoCanceller",
                 "WebRTC",
+            ],
+            linkerSettings: [
+                // Conversation notes: Apple's on-device model where there is one (macOS 26+); the app still starts on macOS 14.
+                .unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "FoundationModels"]),
+                .linkedFramework("Speech"),
             ]
         ),
         .executableTarget(

@@ -35,7 +35,7 @@ sync, with the call in a little floating bubble over the film.
   without re-encoding.
 - **A film you have (partly) received is not sent twice.** If the same film
   is shared again within a day, only what is missing travels.
-- **Private by design**: no accounts, no analytics, nothing stored on a server.
+- **Private by design**: no accounts, no analytics, nothing stored on a server. The stats and the optional conversation notes (1.5) stay on each Mac.
 
 ![Joined and ready to play](docs/screenshots/guest-joined.png)
 
@@ -59,6 +59,82 @@ sync, with the call in a little floating bubble over the film.
 
 *(Screenshots use a generated test film and a generated stand-in camera
 picture.)*
+
+### New in 1.6
+
+- **Chat** (T, or the 💬 button next to the heart): a small panel at the bottom
+  left of the call with bubbles, times, an unread badge on the button, a peek at a
+  message that arrives while it's closed, and "… is typing". Messages travel only
+  over the call's own encrypted connection, straight between your two Macs; they
+  are kept for the call and forgotten when it ends.
+- **GIFs in the chat**: drop a GIF on the chat, choose one (GIF ▸ Choose a GIF…),
+  paste one (GIF ▸ Paste GIF), or paste a GIF's web address (a GIPHY page works
+  too). GIFs up to 2 MB are sent as pictures and play in the bubble. A GIF's web
+  address is fetched by *your* Mac, the one you pasted it into, and the picture is
+  sent; your partner's Mac never fetches anything. Anything else is sent as a link
+  they can click. There is no GIF search yet: it needs a Tenor or GIPHY key (the
+  code is ready for one, kept in the Keychain).
+- **Sofa sparkles ✨** (Settings ▸ Sofa sparkles; off until you switch it on, and
+  only on Macs with Apple Intelligence): in the chat's ✨ menu, a *conversation
+  spark* (a light question about the film you're watching, or a sweet one when
+  there's no film) and *film trivia*, marked as AI-generated and possibly wrong.
+  Both appear only on your screen until you send them. With conversation notes on,
+  the report after a call also gets one sweet line about your evening. All of it is
+  made by Apple's on-device model on your Mac; it is told only the film's title
+  (and, for the evening's line, the notes you both agreed to), never your chat.
+- Partners on 1.5 or older see none of it and nothing changes for them; the chat
+  says "Nyika's SameSofa needs 1.6 for chat".
+
+### New in 1.5
+
+- **Our sofa** (Window ▸ Our Sofa, ⇧⌘Y, or the link on the first screen): time
+  spent together in calls, the films you watched together (with dates and how far
+  you got), total watching time, your longest evening, a weekly streak, your
+  favourite reaction, hearts sent and received, a calendar of evenings and a
+  "this week" card. Your partner's name comes from pairing.
+- **A short report after every call**: how long, which film(s) and how far, the
+  connection (average and worst round trip, lost packets, reconnects) and one
+  line in plain English: "Smooth call", "Bluetooth mic switched mid-call", "Echo
+  canceller working hard: try headphones", "Shaky connection". It is dismissed
+  with a click and kept under *Recent evenings*.
+- **Stats for nerds** (I, or the switch in the ⓘ panel): round trip, jitter,
+  packet loss, video size, frame rate and bitrate both ways, the voice codec and
+  bitrate, the path (same network, direct over the internet, or a TURN relay), the
+  film transfer's speed and time left, how far apart the two films are (ms),
+  the echo canceller (echo removed, its delay, Apple voice processing on or off),
+  SameSofa's CPU use and what camera effects cost per frame. From WebRTC's
+  statistics report, the sync clock, the audio engine and the effects engine,
+  read once a second and only while the overlay is on screen.
+- **Conversation notes, only if you both want them** (Settings ▸ Conversation
+  notes, off by default). They run only in a call where both of you have them on;
+  both see "📝 Notes on" while they do and either of you can stop them for both.
+  Each Mac writes down only what its own person says, with Apple's on-device
+  speech recognition (`requiresOnDeviceRecognition`: if a Mac can't do it
+  on-device, notes are simply unavailable; nothing ever goes to Apple's servers),
+  and the two exchange the lines over the call's encrypted data channel. After
+  the call the Mac sums it up with Apple Intelligence's on-device model
+  (Foundation Models, macOS 26 or later): a short summary, topics, things you
+  said you'd do, favourite moments and the film. Without Apple Intelligence the
+  transcript is kept and the notes say why there is no summary. No sound is ever
+  recorded or kept. Notes live with your evenings and can be deleted one call at
+  a time or all at once; *What you talk about* in Our sofa counts topics month by
+  month, on the Mac.
+- **Everything stays on this Mac**: the stats are a small versioned JSON file in
+  `~/Library/Application Support/SameSofa/Stats/`; nothing is sent to the server
+  or to your partner. *Settings ▸ Our sofa* switches them off and has *Clear
+  Stats*. A file written by a newer SameSofa is read but never overwritten; one
+  that can't be read is moved aside, not deleted.
+- **Fixed:** at the smallest window (820 × 520) with subtitles the control bar
+  no longer pushes the ⓘ and full-screen buttons off the edge: the two volume
+  sliders fold into one button, then the ±10 s buttons (← and → still work) and
+  the bubble button (B) give way.
+
+| | |
+|---|---|
+| ![Our sofa](docs/screenshots/our-sofa.png) | ![Our sofa: what you talk about, recent evenings](docs/screenshots/our-sofa-evenings.png) |
+| ![The report after a call, with conversation notes](docs/screenshots/session-report.png) | ![Stats for nerds](docs/screenshots/stats-for-nerds.png) |
+| ![Conversation notes on, for both](docs/screenshots/notes-on.png) | ![The control bar at 820 × 520 with subtitles](docs/screenshots/narrow-controls.png) |
+| ![Settings: Our sofa and conversation notes](docs/screenshots/settings-our-sofa.png) | |
 
 ### New in 1.4
 
@@ -441,13 +517,39 @@ Both apps run the same `SyncEngine` (in `Sources/SameSofaCore`, unit tested):
 - Play is scheduled ~0.35 s in the future and started with
   `AVPlayer.setRate(_:time:atHostTime:)` so both start on the same instant.
 - Every half second the guest compares its player with the timeline: gaps under
-  60 ms are ignored; up to 0.35 s its playback speed is nudged by 0.2 to 1 %
+  35 ms are ignored; up to 0.25 s its playback speed is nudged by 0.2 to 1 %
   (plain resampling, at most a sixth of a semitone, so it cannot be heard)
-  until the gap is closed; beyond that it seeks.
+  until the gap is under 10 ms; beyond that it restarts precisely in step.
+  (Before 1.5.2: 60 ms, 0.35 s and 15 ms, which let a gap of up to a third of
+  a second last for half a minute.)
+- **Sound outputs with different latencies** (a USB headset on one Mac,
+  Bluetooth headphones with 150 to 250 ms on the other): AVPlayer already
+  starts its sound earlier by what the output reports, so what both people
+  hear lines up by itself. Measured on 29 November 2026 from the two Macs'
+  system logs: the Bluetooth side's player fed its sound ~0.3 s earlier than
+  the USB side's for the same moment of the film. The engine can also keep
+  the player ahead by an *extra* latency the output does not report
+  (`defaults write app.samesofa.mac SameSofaAudioDelayMs -int 120`, 0 by
+  default; for headphones whose sound still comes late).
+- When the film stalls on one side (the guest's copy has not arrived yet),
+  both pause at once (the player's stall notification, or half a second
+  without progress) and restart together from where the film stopped.
+- After a reconnect the guest measures the clock offset afresh instead of
+  mixing the old connection's exchanges in (after a sleep, or over another
+  route, they are wrong).
 - The host never changes speed. If its own player slips, the timeline moves to
   where the player is and the guest follows. While nothing drifts, both players
   run at exactly normal speed.
 - The host sends a heartbeat every second so a missed message is healed.
+- **In the log.** Every 10 s while a film plays, figures only, subsystem
+  `app.samesofa`, category `sync`:
+  `log show --last 1h --predicate 'subsystem == "app.samesofa" AND category == "sync"'`
+  shows each side's gap to the timeline and (guest) to the host's last
+  heartbeat in ms, the clock offset, round trip and uncertainty, the player's
+  speed, how many nudges, correction seeks, host re-anchors, holds and stalls
+  there were, the sound output's kind and latency and the trim. Seeks (with
+  their reason), stalls and their length, clock jumps and output changes get
+  a line of their own. 99999 means "no figure".
 
 ### The film's sound, and echo cancellation
 

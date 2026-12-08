@@ -49,10 +49,13 @@ public protocol CallSessionDelegate: AnyObject {
     func call(_ call: CallSession, remoteVideoTrack track: RTCVideoTrack)
     /// "ice connected", "peer connected" and the like, as they happen (diagnostics, tests).
     func call(_ call: CallSession, logged state: String)
+    /// The "chat" channel (1.6): GIFs, opened by the host once the guest said it can chat.
+    func call(_ call: CallSession, chatChannelOpened channel: RTCDataChannel)
 }
 
 public extension CallSessionDelegate {
     func call(_ call: CallSession, logged state: String) {}
+    func call(_ call: CallSession, chatChannelOpened channel: RTCDataChannel) {}
 }
 
 /// One WebRTC peer connection: camera + microphone both ways, a "control"
@@ -226,6 +229,20 @@ public final class CallSession: NSObject, RTCPeerConnectionDelegate {
     private func hand(_ channel: RTCDataChannel) {
         if channel.label == "control" { delegate?.call(self, controlChannelOpened: channel) }
         if FileInfo.isFilmChannel(channel.label) { delegate?.call(self, fileChannelOpened: channel) }
+        if channel.label == Self.chatLabel { delegate?.call(self, chatChannelOpened: channel) }
+    }
+
+    /// The label of the chat's channel (1.6). Copies before 1.6 never see it: it is only opened for a partner that can chat.
+    public static let chatLabel = "chat"
+
+    /// Host: the chat's channel for GIFs (no renegotiation; the guest is handed it like a film channel).
+    public func openChatChannel() -> RTCDataChannel? {
+        guard let pc else { return nil }
+        let config = RTCDataChannelConfiguration()
+        config.isOrdered = true
+        guard let channel = pc.dataChannel(forLabel: Self.chatLabel, configuration: config) else { return nil }
+        ChannelRelay.install(on: channel)
+        return channel
     }
 
     /// Host: a channel for another film on the same connection (nothing is
@@ -319,6 +336,18 @@ public final class CallSession: NSObject, RTCPeerConnectionDelegate {
         Self.logger.info("ICE state: \(name, privacy: .public)")
         DispatchQueue.main.async { self.delegate?.call(self, logged: "ice \(name)") }
         if newState == .connected || newState == .completed { logSelectedPairType(peerConnection) }
+    }
+
+    /// The connection's statistics report (WebRTC's getStats), as plain entries, on the main thread.
+    /// Cheap enough to call once a second; nothing is called when the call is closed.
+    public func statistics(_ done: @escaping ([StatEntry]) -> Void) {
+        guard let pc else { return done([]) }
+        pc.statistics { report in
+            let entries = report.statistics.values.map { s in
+                StatEntry(id: s.id, type: s.type, timestamp: s.timestamp_us, values: s.values as [String: Any])
+            }
+            DispatchQueue.main.async { done(entries) }
+        }
     }
 
     private func logSelectedPairType(_ peerConnection: RTCPeerConnection) {
