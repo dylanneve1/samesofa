@@ -3,7 +3,7 @@ import CoreAudio
 import SameSofaCore
 
 /// Small Core Audio property reads.
-enum AudioObject {
+private enum AudioObject {
     static func value<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
                          scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, default initial: T) -> T? {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
