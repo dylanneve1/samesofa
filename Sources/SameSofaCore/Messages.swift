@@ -171,6 +171,14 @@ public enum ControlMessage: Codable, Equatable, Sendable {
     case chatGifPart(id: String, index: Int, data: Data)
     /// Either side: this person is typing (true, said again every few seconds) or stopped (false).
     case chatTyping(Bool)
+    // Since 1.7: Sofa moments (SofaMoments.swift), only with both partners' consent. Older apps cannot
+    // decode these and drop them (`decode` gives nil), so for them Sofa moments simply never start.
+    /// Either side: whether this person has Sofa moments on and this Mac can listen for laughs on-device.
+    case momentsState(NotesState)
+    /// Either side, only while both said yes: its own person laughed at this point of the film.
+    case laughMark(LaughMark)
+    /// Either side, only while both said yes: how long its own person has talked during film `film` so far (seconds).
+    case momentsTally(film: String, talkSeconds: Double)
 
     /// 1: SameSofa 1.0 to 1.2.0. 2: 1.2.1 (reconnecting in the same room,
     /// seeks that drop queued chunks). 3: 1.3 (rooms without a film, changing

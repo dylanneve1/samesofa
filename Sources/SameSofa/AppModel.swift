@@ -255,6 +255,10 @@ final class AppModel: ObservableObject {
     private var recorder: SessionRecorder?
     /// Conversation notes in the call in progress (nil: no party).
     @Published private(set) var notes: ConversationNotesController?
+    /// Sofa moments in the call in progress (nil: no party). See InsightsViews.swift.
+    @Published private(set) var moments: SofaMomentsController?
+    /// The cleaned microphone for notes and Sofa moments (only ever on with consent).
+    private var micFeed: MicFeed?
     /// Remembering each other (PairingViews.swift).
     lazy var pairing = PairingGlue(model: self)
     private var cancellables: Set<AnyCancellable> = []
@@ -288,6 +292,13 @@ final class AppModel: ObservableObject {
         // Switching notes off in Settings stops them at once, on both sides.
         settings.$conversationNotes.dropFirst().removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { if let self { self.notes?.on = self.notesWanted } }
+        }.store(in: &cancellables)
+        // The same for Sofa moments (and stats off stops them too, as that is where they are kept).
+        InsightsSettings.shared.$sofaMoments.dropFirst().removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { if let self { self.moments?.on = self.momentsWanted } }
+        }.store(in: &cancellables)
+        settings.$statsEnabled.dropFirst().removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { if let self { self.moments?.on = self.momentsWanted } }
         }.store(in: &cancellables)
     }
 
@@ -540,6 +551,7 @@ final class AppModel: ObservableObject {
         let recorder = SessionRecorder(party: party)
         recorder.partnerName = { [weak self] in self?.pairing.controller.partner?.name }
         recorder.conversation = { [weak self] films in self?.notes?.notes(films: films) }
+        recorder.recaps = { [weak self] films in self?.moments?.recaps(films: films) ?? [] }
         recorder.onFinish = { [weak self] record in
             guard let self, self.settings.statsEnabled else { return }
             self.stats.add(record)
@@ -558,15 +570,35 @@ final class AppModel: ObservableObject {
 
     private func startNotes(_ party: Party) {
         notes?.end()
+        moments?.end()
+        let feed = MicFeed(hub: party.hub)
+        micFeed = feed
         let transcriber: Transcriber
         if let script = options.notesScript {
             transcriber = ScriptedTranscriber(script: script)
         } else if options.synthetic {
             transcriber = ScriptedTranscriber(lines: [])
         } else {
-            transcriber = SpeechTranscriber(hub: party.hub)
+            transcriber = SpeechTranscriber(feed: feed)
         }
         notes = ConversationNotesController(party: party, transcriber: transcriber, on: notesWanted, available: Self.notesAvailable)
+        let listener: MomentsListener
+        if let laughs = InsightsLaunch.shared.scriptedLaughs {
+            listener = ScriptedMoments(laughs: laughs, talking: true)
+        } else if options.synthetic {
+            listener = ScriptedMoments(laughs: [])
+        } else {
+            listener = LaughListener(feed: feed)
+        }
+        moments = SofaMomentsController(party: party, listener: listener, on: momentsWanted, available: Self.momentsAvailable)
+    }
+
+    /// Sofa moments need this person's yes and stats kept (that is where the recap lives).
+    var momentsWanted: Bool { InsightsSettings.shared.sofaMoments && settings.statsEnabled }
+
+    /// Can this Mac listen for laughs on-device? (Scripted runs: when told to.)
+    static var momentsAvailable: Bool {
+        LaunchOptions.shared.synthetic ? InsightsLaunch.shared.scriptedLaughs != nil || InsightsLaunch.shared.moments : MomentsAvailability.laughterOnDevice
     }
 
     /// The call is over (or the app quits): its record is kept and its report shown.
@@ -575,6 +607,9 @@ final class AppModel: ObservableObject {
         recorder = nil
         notes?.end()
         notes = nil
+        moments?.end()
+        moments = nil
+        micFeed = nil
     }
 
     func leaveParty() {

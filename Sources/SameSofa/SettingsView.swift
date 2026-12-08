@@ -85,6 +85,8 @@ struct SettingsView: View {
 
             SparklesSettingsSection()
 
+            InsightsSettingsSection().id("ai")
+
             Section {
                 TextField("Server address", text: $settings.serverURL, prompt: Text(AppSettings.placeholderServer))
                     .textFieldStyle(.roundedBorder)
@@ -120,6 +122,9 @@ struct SettingsView: View {
             }
             if LaunchOptions.shared.show == "settings-appearance" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("appearance", anchor: .top) }
+            }
+            if LaunchOptions.shared.show == "settings-ai" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("ai", anchor: .top) }
             }
         }
         }
