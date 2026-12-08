@@ -60,6 +60,39 @@ sync, with the call in a little floating bubble over the film.
 *(Screenshots use a generated test film and a generated stand-in camera
 picture.)*
 
+### New in 1.7
+
+- **A winter look** (Settings ▸ Appearance ▸ Seasonal theme): *Automatic* (the
+  default) has it on from 1 December to 6 January by this Mac's own date; or
+  *Always on*, or *Off*. It is only for the screens around the film:
+  - gentle snow behind the first screens, the waiting screen and the call
+    without a film (never on a screen with the film); it stops while the window
+    can't be seen, and with *Reduce Motion* it stands still;
+  - a string of fairy lights along the top of the first screens and the About box;
+  - a little snow resting on the top edge of the cards, the call's picture, the
+    bubble and the chat, inside their frames;
+  - a warm candle-gold accent instead of the lamp-light orange (lighter, so text
+    in it and on it reads at least as well), a faint evergreen glow at the
+    bottom, and a line under the name ("Happy December, you two", "Happy
+    Christmas, you two" on the 25th and 26th, "Happy New Year, you two");
+  - four festive reactions in a second row of the reactions (R): 🎄 ⛄ 🎁 ❄️.
+- **Nothing is drawn over the film** while it plays (only what was there before:
+  the bubble, which now has its bit of snow inside its own frame, and any
+  reaction sent). No sounds. Nothing changes in the sound, sync or connection.
+- **The setting is each person's own** and is never sent: your partner's
+  SameSofa follows theirs. Festive reactions are shown on a partner's 1.7
+  whatever their theme; SameSofa 1.6 or older simply doesn't show them (it
+  ignores reactions it doesn't know, as it always has).
+- Snow and lights are drawn in code (Core Animation and SwiftUI shapes); the
+  falling snow is run by the window server, so the app itself uses next to no
+  CPU for it.
+
+| | |
+|---|---|
+| ![The first screen in December](docs/screenshots/winter-welcome.png) | ![Waiting for your partner](docs/screenshots/winter-waiting.png) |
+| ![Reactions, with the festive row](docs/screenshots/winter-reactions.png) | ![The chat in winter](docs/screenshots/winter-chat.png) |
+| ![Settings ▸ Appearance](docs/screenshots/winter-settings.png) | ![The film playing: nothing festive on the picture](docs/screenshots/winter-playing.png) |
+
 ### New in 1.6
 
 - **Chat** (T, or the 💬 button next to the heart): a small panel at the bottom
@@ -854,7 +887,7 @@ sends one side's picture through the camera effects (blur and the warm look,
 then off, then a built-in background) and checks that it keeps arriving at
 640x480 within the time budget, that a guest who joined with the camera off
 can turn it on (and that "on" twice is still one camera), and reactions both
-ways (only known ones, bursts capped, gone after three seconds).
+ways (only known ones, a festive one from 1.7, bursts capped, gone after three seconds).
 
 ```sh
 I=.build/debug/samesofa-itest; S=ws://127.0.0.1:18787

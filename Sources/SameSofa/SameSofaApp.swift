@@ -89,7 +89,8 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            Theme.background.ignoresSafeArea()
+            // The call's screens draw their own (PartyView).
+            SeasonalBackdrop(snow: model.screen != .party).ignoresSafeArea()
             switch model.screen {
             case .welcome:
                 WelcomeView().transition(.opacity)
@@ -102,6 +103,11 @@ struct RootView: View {
             }
         }
         .ignoresSafeArea()
+        .overlay(alignment: .top) {
+            if Theme.festive, model.screen != .party {
+                FairyLights().ignoresSafeArea().transition(.opacity)
+            }
+        }
         .overlay { PairingOverlay() }
         .overlay {
             // The report on the call that just ended, until it is dismissed (it stays in "Our sofa").
@@ -198,7 +204,7 @@ struct LaunchWindowOpener: ViewModifier {
             case "acknowledgements": openWindow(id: "acknowledgements")
             case "shortcuts": openWindow(id: "shortcuts")
             case "sofa", "sofa-bottom": openWindow(id: "sofa")
-            case "settings", "settings-sofa": openSettings()
+            case "settings", "settings-sofa", "settings-appearance": openSettings()
             default: break
             }
         }
@@ -209,6 +215,7 @@ enum Theme {
     static let background = Color(red: 0.05, green: 0.05, blue: 0.07)
     static let card = Color.white.opacity(0.06)
     static let cardBorder = Color.white.opacity(0.09)
-    static let accent = Color(red: 1.0, green: 0.62, blue: 0.42) // warm lamp-light orange
+    /// Warm lamp-light orange; candle gold while the seasonal theme is on (SeasonalViews.swift).
+    static var accent: Color { festive ? gold : lampAccent }
     static let secondaryText = Color.white.opacity(0.6)
 }

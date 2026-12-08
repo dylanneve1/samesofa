@@ -61,6 +61,8 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Video") }
 
+            SeasonalSettingsSection().id("appearance")
+
             Section {
                 Picker("Keep films to resume them", selection: $settings.keepFilmsGB) {
                     Text("Off").tag(0.0)
@@ -115,6 +117,9 @@ struct SettingsView: View {
             // Screenshots: Our sofa and conversation notes.
             if LaunchOptions.shared.show == "settings-sofa" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("sofa", anchor: .top) }
+            }
+            if LaunchOptions.shared.show == "settings-appearance" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("appearance", anchor: .top) }
             }
         }
         }
@@ -308,5 +313,24 @@ struct SparklesSettingsSection: View {
                   systemImage: problem == nil ? "checkmark.circle" : "xmark.circle")
                 .font(.caption)
         } header: { Text("Sofa sparkles") }
+    }
+}
+
+/// Settings ▸ Appearance ▸ Seasonal theme (1.7). This person's own; never sent.
+struct SeasonalSettingsSection: View {
+    @Bindable private var seasonal = Seasonal.shared
+
+    var body: some View {
+        Section {
+            Picker("Seasonal theme", selection: $seasonal.setting) {
+                Text("Automatic").tag(SeasonalThemeSetting.automatic)
+                Text("Always on").tag(SeasonalThemeSetting.alwaysOn)
+                Text("Off").tag(SeasonalThemeSetting.off)
+            }
+            .pickerStyle(.segmented)
+            .help("Automatic: from 1 December to 6 January")
+            Text("A winter look for the screens around the film: gentle snow, fairy lights, a little snow on the call's edges, a gold accent and festive reactions. Automatic has it on from 1 December to 6 January. Nothing is drawn over the film, there are no sounds, and snow stops while the window can't be seen (with Reduce Motion it stands still). This setting is only for this Mac: your partner's SameSofa follows their own, and they see your festive reactions either way.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { Text("Appearance") }
     }
 }

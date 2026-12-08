@@ -179,8 +179,9 @@ enum EffectThumbnails {
 
 // MARK: Reactions
 
-/// The heart button (R): one row of six emoji and nothing else. A tap sends
-/// one, which floats up on both screens, and closes the row.
+/// The heart button (R): one row of six emoji and nothing else (in winter, a
+/// second row of four festive ones). A tap sends one, which floats up on both
+/// screens, and closes the row.
 ///
 /// Keep it that small and of a fixed size: wrapping text in a popover with no
 /// set width made it about a thousand points tall, mostly off the screen.
@@ -189,8 +190,20 @@ struct ReactionsPanel: View {
     let done: () -> Void
 
     var body: some View {
+        VStack(spacing: 8) {
+            row(Party.reactionEmoji)
+            if Theme.festive {
+                // Your partner sees these whatever their own theme (SameSofa 1.6 or older doesn't show them).
+                row(Party.festiveReactionEmoji)
+            }
+        }
+        .padding(10)
+        .fixedSize()
+    }
+
+    private func row(_ emoji: [String]) -> some View {
         HStack(spacing: 6) {
-            ForEach(Party.reactionEmoji, id: \.self) { emoji in
+            ForEach(emoji, id: \.self) { emoji in
                 Button {
                     party.sendReaction(emoji)
                     done()
@@ -202,8 +215,6 @@ struct ReactionsPanel: View {
                 .accessibilityLabel("Send \(emoji)")
             }
         }
-        .padding(10)
-        .fixedSize()
     }
 }
 

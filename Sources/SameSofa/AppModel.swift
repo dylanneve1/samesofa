@@ -127,7 +127,7 @@ struct LaunchOptions {
     /// Things to do by themselves once the two are together (or, with `--script-alone`, once the room is
     /// open), for tests and screenshots: "8:film=/path/a.mp4;20:close;25:film=/path/b.mkv;40:drop;50:leave".
     /// Seconds count from that moment. Actions: film=<path>, close, play, pause, seek=<seconds>, drop,
-    /// camera=on|off, mic=on|off, queue=<path>, next, cancelnext, react=<emoji>, leave.
+    /// camera=on|off, mic=on|off, queue=<path>, next, cancelnext, react=<emoji>, say=<chat message>, leave.
     var script: [(after: Double, action: String, argument: String)] = []
     var scriptAlone = false
     /// Camera effects to start with: "blur", "blur=0.3", "preset=dusk", "custom=/path.jpg", "look=warm", comma-separated.
@@ -141,6 +141,10 @@ struct LaunchOptions {
     var notesScript: String?
     /// Screenshots: the main window's content size, e.g. "820x520".
     var windowSize: CGSize?
+    /// Scripted runs: the seasonal theme "on", "off" or "auto", without touching the person's own setting.
+    var seasonal: SeasonalThemeSetting?
+    /// Screenshots and CPU measurements: the snow keeps falling even when the window counts as hidden (a locked screen).
+    var keepSnowing = false
 
     init() {
         var args = ArraySlice(CommandLine.arguments.dropFirst())
@@ -167,6 +171,13 @@ struct LaunchOptions {
             case "--stats-file": statsFile = args.popFirst().map { URL(fileURLWithPath: $0) }
             case "--stats-demo": statsDemo = true
             case "--notes": notes = true
+            case "--keep-snowing": keepSnowing = true
+            case "--seasonal":
+                switch args.popFirst() {
+                case "on": seasonal = .alwaysOn
+                case "off": seasonal = .off
+                default: seasonal = .automatic
+                }
             case "--window-size":
                 let parts = (args.popFirst() ?? "").split(separator: "x").compactMap { Double($0) }
                 if parts.count == 2 { windowSize = CGSize(width: parts[0], height: parts[1]) }
@@ -513,6 +524,7 @@ final class AppModel: ObservableObject {
                 case "camera": party.cameraOn = step.argument != "off"
                 case "mic": party.micOn = step.argument != "off"
                 case "react": party.sendReaction(step.argument)
+                case "say": party.chat.send(typed: step.argument)
                 case "nerds": self.nerdStatsShown = step.argument != "off"
                 case "leave": self.leaveParty()
                 default: break

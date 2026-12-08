@@ -70,6 +70,10 @@ struct AboutView: View {
             Text("SameSofa").font(.system(size: 28, weight: .bold, design: .rounded))
             Text("Version \(AppInfo.version)" + (AppInfo.build.isEmpty ? "" : " (\(AppInfo.build))"))
                 .font(.callout.monospacedDigit()).foregroundStyle(Theme.secondaryText).textSelection(.enabled)
+            if Theme.festive {
+                Label("Season's greetings from the sofa", systemImage: "snowflake")
+                    .font(.callout.weight(.medium)).foregroundStyle(Theme.gold)
+            }
             Text("Watch a film together from two Macs, in sync, with each other's face and voice alongside.")
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Text("Free, open-source software under the MIT-0 licence, provided as is, without warranty. Only share films you have the right to share.")
@@ -94,8 +98,10 @@ struct AboutView: View {
                 .font(.caption).foregroundStyle(Theme.secondaryText).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
         .padding(30)
+        .padding(.top, Theme.festive ? 14 : 0)
         .frame(width: 560)
-        .background(Theme.background)
+        .background(SeasonalBackdrop(snow: false))
+        .overlay(alignment: .top) { if Theme.festive { FairyLights(leading: 24, trailing: 24) } }
         .sheet(isPresented: $showDisclaimer) { TextSheet(title: "Disclaimer", text: AppInfo.disclaimer) { showDisclaimer = false } }
     }
 }
