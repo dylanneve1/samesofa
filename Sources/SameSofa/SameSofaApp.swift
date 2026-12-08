@@ -79,6 +79,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Started from a terminal (tests, screenshots): still behave like a normal app.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // The winter Dock icon, when the seasonal theme is on today.
+        _ = Seasonal.shared
+        #if DEBUG
+        if let job = LaunchOptions.shared.renderDockIcon?.split(separator: ","), job.count == 2,
+           let base = NSImage(contentsOfFile: String(job[0])) {
+            let icon = FestiveDockIcon.make(from: base)
+            if let tiff = icon.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: String(job[1])))
+            }
+            exit(0)
+        }
+        if let job = LaunchOptions.shared.renderDockIcon, !job.contains(",") {
+            // Tests: save the icon the app has set for its Dock tile (a moment after launch).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if let tiff = NSApp.applicationIconImage.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: job))
+                }
+            }
+        }
+        #endif
     }
 }
 
@@ -90,7 +112,7 @@ struct RootView: View {
     var body: some View {
         ZStack {
             // The call's screens draw their own (PartyView).
-            SeasonalBackdrop(snow: model.screen != .party).ignoresSafeArea()
+            SeasonalBackdrop(kind: model.screen == .party ? .plain : .lobby).ignoresSafeArea()
             switch model.screen {
             case .welcome:
                 WelcomeView().transition(.opacity)

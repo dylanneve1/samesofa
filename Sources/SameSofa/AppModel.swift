@@ -145,6 +145,19 @@ struct LaunchOptions {
     var seasonal: SeasonalThemeSetting?
     /// Screenshots and CPU measurements: the snow keeps falling even when the window counts as hidden (a locked screen).
     var keepSnowing = false
+    /// Scripted runs: the festive sounds "on" or "off", without touching the person's own setting.
+    var festiveSounds: Bool?
+    #if DEBUG
+    /// Screenshots: the theme believes it is this day ("2026-12-25").
+    var today: Date?
+    /// Screenshots: festive reactions stand still this many seconds into their flight.
+    var freezeReactions: Double?
+    /// Tests: print each festive sound as it is asked for.
+    var logSounds = false
+    /// Renders the winter Dock icon from an .icns to a PNG, then quits: "base.icns,out.png"; or, with one path,
+    /// saves the icon the running app has set for its Dock tile there.
+    var renderDockIcon: String?
+    #endif
 
     init() {
         var args = ArraySlice(CommandLine.arguments.dropFirst())
@@ -172,6 +185,17 @@ struct LaunchOptions {
             case "--stats-demo": statsDemo = true
             case "--notes": notes = true
             case "--keep-snowing": keepSnowing = true
+            case "--festive-sounds": festiveSounds = args.popFirst() != "off"
+            #if DEBUG
+            case "--today":
+                let f = DateFormatter()
+                f.calendar = Calendar(identifier: .gregorian)
+                f.dateFormat = "yyyy-MM-dd HH:mm"
+                today = args.popFirst().flatMap { f.date(from: "\($0) 19:30") }
+            case "--freeze-reactions": freezeReactions = args.popFirst().flatMap(Double.init)
+            case "--log-sounds": logSounds = true
+            case "--render-dock-icon": renderDockIcon = args.popFirst()
+            #endif
             case "--seasonal":
                 switch args.popFirst() {
                 case "on": seasonal = .alwaysOn

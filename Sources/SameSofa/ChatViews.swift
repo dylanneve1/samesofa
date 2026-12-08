@@ -65,7 +65,7 @@ struct ChatPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider().overlay(Color.white.opacity(0.08))
+            SeasonalDivider()
             messages
             if let notice = chat.notice {
                 Text(notice).font(.caption).foregroundStyle(Theme.accent)
@@ -180,7 +180,7 @@ struct ChatPanel: View {
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("Send a GIF (up to 2 MB): choose a file, paste one, drop one here, or paste a GIF's link")
             .accessibilityLabel("Send a GIF")
-            TextField(problem ?? "Say something sweet…", text: $text)
+            TextField(problem ?? (Theme.festive ? "Say something merry…" : "Say something sweet…"), text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($focused)
@@ -188,6 +188,7 @@ struct ChatPanel: View {
                 .onChange(of: text) { _, value in chat.typingChanged(value) }
             Button(action: send) {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 20))
+                    .overlay(alignment: .top) { if Theme.festive { SnowOnButton() } }
             }
             .buttonStyle(.plain)
             .foregroundStyle(text.trimmingCharacters(in: .whitespaces).isEmpty ? Theme.secondaryText : Theme.accent)

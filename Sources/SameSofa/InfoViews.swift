@@ -100,7 +100,7 @@ struct AboutView: View {
         .padding(30)
         .padding(.top, Theme.festive ? 14 : 0)
         .frame(width: 560)
-        .background(SeasonalBackdrop(snow: false))
+        .background(SeasonalBackdrop(kind: .plain))
         .overlay(alignment: .top) { if Theme.festive { FairyLights(leading: 24, trailing: 24) } }
         .sheet(isPresented: $showDisclaimer) { TextSheet(title: "Disclaimer", text: AppInfo.disclaimer) { showDisclaimer = false } }
     }

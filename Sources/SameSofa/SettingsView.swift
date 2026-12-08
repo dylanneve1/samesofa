@@ -334,7 +334,11 @@ struct SeasonalSettingsSection: View {
             }
             .pickerStyle(.segmented)
             .help("Automatic: from 1 December to 6 January")
-            Text("A winter look for the screens around the film: gentle snow, fairy lights, a little snow on the call's edges, a gold accent and festive reactions. Automatic has it on from 1 December to 6 January. Nothing is drawn over the film, there are no sounds, and snow stops while the window can't be seen (with Reduce Motion it stands still). This setting is only for this Mac: your partner's SameSofa follows their own, and they see your festive reactions either way.")
+            Text("On the screens without a film: falling snow, a night sky with a little lit tree, twinkling fairy lights, snow on the cards and around your partner's picture, a Christmas countdown, and snow on the Dock icon. Gold instead of orange for buttons and highlights, and six festive reactions that do something of their own (R). Automatic: on from 1 December to 6 January. Nothing is ever drawn over a playing film except a reaction someone sends. Snow and lights stop while the window can't be seen, and stand still with Reduce Motion. Only for this Mac: your partner's SameSofa follows its own setting. They see your festive reactions if they have SameSofa 1.7 or later (the bell and the hot chocolate need 1.7.1).")
+                .font(.caption).foregroundStyle(.secondary)
+            Toggle("Festive sounds", isOn: $seasonal.soundsOn)
+                .disabled(!seasonal.isOn)
+            Text("Small, soft sounds while the theme is on: a jingle, chime, sparkle, pop, crunch or clink with each festive reaction (sent or received), a quiet chime when your partner arrives while you wait, and a short welcome the first time the app opens each day. Never anything during a film except a reaction's sound, quieter than the film. None when the Mac is muted or \"Play user interface sound effects\" is off in the system's Sound settings. Only on this Mac; nothing is sent.")
                 .font(.caption).foregroundStyle(.secondary)
         } header: { Text("Appearance") }
     }

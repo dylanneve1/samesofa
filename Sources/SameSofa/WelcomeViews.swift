@@ -5,10 +5,7 @@ import SwiftUI
 struct Wordmark: View {
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "sofa.fill")
-                .font(.system(size: 44, weight: .regular))
-                .foregroundStyle(Theme.accent)
-                .accessibilityHidden(true)
+            WordmarkSofa()
             Text("SameSofa")
                 .font(.system(size: 40, weight: .bold, design: .rounded))
             Text("Watch a film together, wherever you are.")
@@ -68,6 +65,7 @@ struct WelcomeView: View {
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
+        .onAppear { FestiveSounds.welcomeIfDue() }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -114,7 +112,7 @@ struct BigChoice: View {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .stroke(primary ? Color.clear : Theme.cardBorder, lineWidth: 1)
             )
-            .snowCap(cornerRadius: 24, height: 10)
+            .snowOnTop(cornerRadius: 24, depth: 14, seed: Double(title.count))
             .scaleEffect(hovering ? 1.03 : 1)
             .shadow(color: primary ? Theme.accent.opacity(hovering ? 0.35 : 0.18) : .clear, radius: 24, y: 8)
         }

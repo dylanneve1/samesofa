@@ -60,6 +60,58 @@ sync, with the call in a little floating bubble over the film.
 *(Screenshots use a generated test film and a generated stand-in camera
 picture.)*
 
+### New in 1.7.1
+
+The winter look, more of it (still only around the film, still each person's own):
+
+- **A winter night on the screens without a film**: a deep blue sky with a few
+  stars, snow at three depths (a few big, soft flakes drift past in front), soft
+  drifts of snow along the bottom, the warm glow of a fire low on the left, and
+  (where the window is wide enough) a little tree on the right with twinkling
+  lights and a star.
+- **The waiting screen is the cosiest**: the same scene with presents under the
+  tree, a lantern with a flickering candle standing in the snow, fairy lights
+  along the top, and snow with a string of lights on top of the code card.
+- **Fairy lights that live**: every light brightens and dims slowly on its own
+  cycle (no blinking, no chasing), the wire hangs in natural swags, and each
+  light throws a faint glow of its colour. With *Reduce Motion* they stand still.
+- **The call before the film**: snow with a little more body settled on top of
+  your partner's picture, with a string of lights along it (above the picture,
+  never into it).
+- **A Christmas countdown** under the name: "Happy December, you two · 17 sleeps
+  till Christmas", "Happy Christmas Eve, you two · one more sleep". On Christmas
+  Day the line is bigger, between two stars, the tree's star shines and there
+  are presents under it.
+- **Six festive reactions that each do something** for a moment, in the same
+  lane and as briefly as the others: the snowflake drifts and spins down, the
+  present hops, lands with a squash and pops sparkles, the tree's lights come on,
+  the snowman wobbles, and two new ones: a **bell** that swings and rings and a
+  **hot chocolate** that steams. SameSofa 1.7.0 shows the first four (without
+  the flourishes) and 1.6 none; both simply ignore the ones they don't know.
+- **Festive sounds** (Settings ▸ Appearance ▸ Festive sounds, on unless turned
+  off, only while the theme is on): a short, soft sound with each festive
+  reaction, sent or received (sparkle, pop, chime, snow crunch, sleigh bells,
+  spoon clink), a quiet two-note chime when your partner arrives while you wait,
+  and a short welcome the first time the app opens each day. All made in code
+  (sine partials and filtered noise; no recordings), peaks at -20 to -24 dBFS,
+  played at half volume with `NSSound`, apart from the call's audio engine, the
+  echo canceller and the film's sound (nothing there changes). None when the Mac
+  is muted or *Play user interface sound effects* is off. Nothing is sent: each
+  Mac plays its own from the reaction it shows.
+- **Small touches**: snow on the sofa above the name, a snowflake in the chat's
+  divider, "Say something merry…", a pinch of snow on the send button, and snow
+  and lights on the **Dock icon** (set while the app runs; the signed app and
+  its icon file don't change).
+- **Still cheap**: snow, lights and the candle are run by Core Animation in the
+  window server and stop while the window can't be seen; nothing in the theme
+  moves while a film plays (a reaction is the only thing over the film).
+
+| | |
+|---|---|
+| ![The first screen in December](docs/screenshots/winter-welcome.png) | ![Waiting for your partner](docs/screenshots/winter-waiting.png) |
+| ![The call before the film](docs/screenshots/winter-call.png) | ![Christmas Day](docs/screenshots/winter-christmas-day.png) |
+| ![Festive reactions on their way](docs/screenshots/winter-reactions-171.png) | ![The chat in winter](docs/screenshots/winter-chat.png) |
+
 ### New in 1.7
 
 - **A winter look** (Settings ▸ Appearance ▸ Seasonal theme): *Automatic* (the
@@ -926,7 +978,7 @@ sends one side's picture through the camera effects (blur and the warm look,
 then off, then a built-in background) and checks that it keeps arriving at
 640x480 within the time budget, that a guest who joined with the camera off
 can turn it on (and that "on" twice is still one camera), and reactions both
-ways (only known ones, a festive one from 1.7, bursts capped, gone after three seconds).
+ways (only known ones, a festive one from 1.7 and one new in 1.7.1, bursts capped, gone after three seconds).
 
 ```sh
 I=.build/debug/samesofa-itest; S=ws://127.0.0.1:18787

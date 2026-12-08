@@ -38,7 +38,7 @@ struct HangoutStage: View {
 
     var body: some View {
         partner
-            .snowCap(cornerRadius: 26, height: 12)
+            .snowOnTop(cornerRadius: 26, depth: 20, seed: 0.4, lights: true)
             .overlay {
                 // You, small in a corner of your partner's picture: drag it to another
                 // corner, pull its inner corner or edges to resize it.
