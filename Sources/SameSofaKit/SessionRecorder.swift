@@ -14,6 +14,8 @@ public final class SessionRecorder {
     public var partnerName: () -> String? = { nil }
     /// Conversation notes of the call, if both agreed to them (given the films' titles).
     public var conversation: ([String]) -> ConversationNotes? = { _ in nil }
+    /// The sofa diary's recap of each film watched (1.7), given the films as recorded.
+    public var recaps: ([FilmWatch]) -> [FilmRecap] = { _ in [] }
 
     private weak var party: Party?
     private var cancellables: Set<AnyCancellable> = []
@@ -28,6 +30,8 @@ public final class SessionRecorder {
     private var speakerFilmSeconds = 0.0
     private var micTroubleSeconds = 0.0
     private var ticks = 0
+    private var drops: [DropRecord] = []
+    private var dropStarted: Date?
 
     /// Seconds between ticks (tests may go faster).
     public static var tickInterval = 1.0
@@ -36,6 +40,16 @@ public final class SessionRecorder {
         self.party = party
         party.$phase.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] phase in
             self?.phaseChanged(phase)
+        }.store(in: &cancellables)
+        // When the call drops and comes back (the report tells it in words).
+        party.$reconnecting.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] reconnecting in
+            guard let self, self.current != nil else { return }
+            if reconnecting {
+                self.dropStarted = Date()
+            } else if let started = self.dropStarted {
+                self.drops.append(DropRecord(at: started, seconds: Date().timeIntervalSince(started)))
+                self.dropStarted = nil
+            }
         }.store(in: &cancellables)
         party.reactionEvents.receive(on: DispatchQueue.main).sink { [weak self] event in
             guard var r = self?.current else { return }
@@ -77,6 +91,8 @@ public final class SessionRecorder {
         speakerFilmSeconds = 0
         micTroubleSeconds = 0
         ticks = 0
+        drops = []
+        dropStarted = nil
         lastTick = Date()
         party.monitor.setRunning(true)
         timer?.invalidate()
@@ -106,6 +122,9 @@ public final class SessionRecorder {
         if playingSeconds >= 120, heldSeconds >= max(60, playingSeconds * 0.1) { notes.append(.filmWaited) }
         r.notes = notes
         r.conversation = conversation(r.films.filter { $0.watchedSeconds >= 30 }.map(\.title))
+        r.recaps = recaps(r.films)
+        if let started = dropStarted { drops.append(DropRecord(at: started, seconds: nil)) }
+        r.drops = drops
         // A call of a few seconds (a mis-click, a test) isn't an evening.
         guard r.duration >= 1 else { return }
         onFinish?(r)

@@ -128,6 +128,11 @@ final class StatsModel: ObservableObject {
                                                    summary: "You talked about \(topics.joined(separator: ", ")).", topics: topics,
                                                    summarizer: NotesSummarizer.name)
             }
+            if let film = r.films.first, film.watchedSeconds > 1800, rng.next() < 0.35 {
+                let laughs = (0..<Int(rng.next() * 4)).map { _ in (rng.next() * film.furthest).rounded() }.sorted()
+                r.recaps = [FilmRecap(film: film.title, duration: film.duration, sharedLaughs: laughs, playingSeconds: film.watchedSeconds,
+                                      pausedSeconds: (rng.next() * 900).rounded(), talkSeconds: film.watchedSeconds * (0.05 + rng.next() * 0.2), momentsOn: true)]
+            }
             if rng.next() < 0.08 { r.reconnects = 1 }
             if rng.next() < 0.06 { r.notes = [.bluetoothMicSwitched] }
             sessions.append(r)
@@ -151,6 +156,12 @@ final class StatsModel: ObservableObject {
                 moments: ["That bit with the lighthouse was so lovely."],
                 films: ["Evening Light"], summarizer: NotesSummarizer.name)
             last.end = last.start.addingTimeInterval(2.2 * 3600)
+            // 1.7: the sofa diary entry and the connection in words (made-up, like everything here).
+            last.recaps = [FilmRecap(film: "Evening Light", duration: 6240, sharedLaughs: [1210, 2530, 4415], playingSeconds: 5820,
+                                     pausedSeconds: 540, talkSeconds: 812, momentsOn: true,
+                                     keptQuotes: [KeptQuote(text: "That bit with the lighthouse was so lovely.", speaker: .me)])]
+            last.reconnects = 1
+            last.drops = [DropRecord(at: last.start.addingTimeInterval(3100), seconds: 4)]
             sessions.append(last)
         }
         return sessions
@@ -239,6 +250,7 @@ struct OurSofaView: View {
                             .frame(width: 230)
                     }
                     if stats.hasNotes { TopicsCard(sessions: summary.sessions).id("talk") }
+                    SofaDiaryCard(sessions: summary.sessions).id("diary")
                     recent(summary).id("recent")
                 }
                 footer.id("footer")
@@ -249,6 +261,9 @@ struct OurSofaView: View {
         }
         .onAppear {
             // Screenshots: the lower half.
+            if LaunchOptions.shared.show == "sofa-diary" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("diary", anchor: .top) }
+            }
             if LaunchOptions.shared.show == "sofa-bottom" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo(stats.hasNotes ? "talk" : "recent", anchor: .top) }
             }
@@ -603,6 +618,7 @@ struct SessionRow: View {
             if open {
                 VStack(alignment: .leading, spacing: 8) {
                     SessionDetails(record: record)
+                    ConnectionStoryView(record: record)
                     if let notes = record.conversation { NotesDetails(record: record, notes: notes) }
                 }
                 .padding(.bottom, 6).transition(.opacity)
@@ -702,6 +718,11 @@ struct SessionReportCard: View {
             Label(v.headline, systemImage: v.symbol)
                 .font(.callout.weight(.semibold)).foregroundStyle(v.tone.color)
                 .fixedSize(horizontal: false, vertical: true)
+            ConnectionStoryView(record: record)
+            if !record.recaps.isEmpty {
+                Divider().overlay(Color.white.opacity(0.08))
+                FilmRecapSection(record: record)
+            }
             if let notes = record.conversation {
                 Divider().overlay(Color.white.opacity(0.08))
                 if summarizing {

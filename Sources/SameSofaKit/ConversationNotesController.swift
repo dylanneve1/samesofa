@@ -72,55 +72,103 @@ public enum NotesAvailability {
     }
 }
 
+/// The cleaned microphone (after the echo canceller, never while muted), shared by everything that
+/// listens to this Mac's own person with their consent: conversation notes and Sofa moments. The
+/// microphone thread only copies into `AudioHub.speechRing` while someone listens; this drains it on
+/// the main thread every 100 ms and hands the samples (48 kHz mono) to each listener. Nothing is kept.
+public final class MicFeed {
+    private let hub: AudioHub?
+    private var listeners: [UUID: ([Float]) -> Void] = [:]
+    private var timer: Timer?
+    public static let sampleRate = 48_000.0
+
+    /// `hub`: nil for tests (samples come only from `inject`).
+    public init(hub: AudioHub?) { self.hub = hub }
+
+    deinit {
+        timer?.invalidate()
+        if !listeners.isEmpty { hub?.setSpeechTap(false) }
+    }
+
+    public var isRunning: Bool { !listeners.isEmpty }
+
+    /// Starts listening (the first listener switches the tap on). Called every 100 ms, with what arrived (maybe nothing).
+    public func add(_ listener: @escaping ([Float]) -> Void) -> UUID {
+        let id = UUID()
+        if listeners.isEmpty {
+            hub?.setSpeechTap(true)
+            let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.pump() }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+        }
+        listeners[id] = listener
+        return id
+    }
+
+    /// Stops one listener (the last one switches the tap off).
+    public func remove(_ id: UUID?) {
+        guard let id, listeners.removeValue(forKey: id) != nil, listeners.isEmpty else { return }
+        timer?.invalidate()
+        timer = nil
+        hub?.setSpeechTap(false)
+    }
+
+    private var injected: [Float] = []
+
+    /// Tests: samples as if the microphone had picked them up (they go out with the next tick).
+    public func inject(_ samples: [Float]) { injected.append(contentsOf: samples) }
+
+    private func pump() {
+        var samples = hub?.speechRing.drain() ?? []
+        if !injected.isEmpty { samples += injected; injected = [] }
+        for listener in Array(listeners.values) { listener(samples) }
+    }
+}
+
 /// Apple's speech recognition on the cleaned microphone, **on-device only**
 /// (`requiresOnDeviceRecognition`): if this Mac can't do it on-device, it
 /// does nothing rather than send audio anywhere. A new request starts after
 /// each pause (or every 50 s), so each line is a sentence or so. No audio is kept.
 public final class SpeechTranscriber: Transcriber {
     public var onLine: ((String) -> Void)?
-    private let hub: AudioHub
+    private let feed: MicFeed
+    private var feedID: UUID?
     private let recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
-    private var timer: Timer?
     private var requestStarted = Date()
     private var heardSpeech = false
     private var quietFor = 0.0
     private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false)!
     public private(set) var running = false
 
-    public init(hub: AudioHub) {
-        self.hub = hub
+    public convenience init(hub: AudioHub) { self.init(feed: MicFeed(hub: hub)) }
+
+    public init(feed: MicFeed) {
+        self.feed = feed
         recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     }
 
     public func start() {
-        guard !running, let recognizer, recognizer.supportsOnDeviceRecognition,
-              SFSpeechRecognizer.authorizationStatus() == .authorized else { return }
+        guard !running, let recognizer, (try? OnDeviceRule.check(supportsOnDevice: recognizer.supportsOnDeviceRecognition,
+                                                                  authorized: SFSpeechRecognizer.authorizationStatus() == .authorized)) != nil else { return }
         running = true
-        hub.setSpeechTap(true)
         newRequest()
-        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.pump() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        feedID = feed.add { [weak self] samples in self?.pump(samples) }
     }
 
     public func stop() {
         guard running else { return }
         running = false
-        timer?.invalidate()
-        timer = nil
-        hub.setSpeechTap(false)
+        feed.remove(feedID)
+        feedID = nil
         request?.endAudio()
         request = nil
     }
 
     private func newRequest() {
         guard let recognizer else { return }
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.requiresOnDeviceRecognition = true
-        request.shouldReportPartialResults = false
-        request.addsPunctuation = true
+        let request = OnDeviceSpeech.bufferRequest()
         self.request = request
         requestStarted = Date()
         heardSpeech = false
@@ -133,9 +181,8 @@ public final class SpeechTranscriber: Transcriber {
         }
     }
 
-    private func pump() {
+    private func pump(_ samples: [Float]) {
         guard running, let request else { return }
-        let samples = hub.speechRing.drain()
         if !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) {
             buffer.frameLength = AVAudioFrameCount(samples.count)
             samples.withUnsafeBufferPointer { src in buffer.floatChannelData![0].update(from: src.baseAddress!, count: samples.count) }
@@ -149,6 +196,26 @@ public final class SpeechTranscriber: Transcriber {
             request.endAudio()
             newRequest()
         }
+    }
+}
+
+/// Every speech request SameSofa makes is built here: recognition on this Mac only, never on a server.
+public enum OnDeviceSpeech {
+    public static func bufferRequest() -> SFSpeechAudioBufferRecognitionRequest {
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = false
+        request.addsPunctuation = true
+        return request
+    }
+
+    /// The recogniser for this Mac's language, if it can work on-device and is allowed to; otherwise the refusal.
+    public static func recognizer() throws -> SFSpeechRecognizer {
+        guard let r = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")) else {
+            throw OnDeviceRule.Refusal.notOnDevice
+        }
+        try OnDeviceRule.check(supportsOnDevice: r.supportsOnDeviceRecognition, authorized: SFSpeechRecognizer.authorizationStatus() == .authorized)
+        return r
     }
 }
 

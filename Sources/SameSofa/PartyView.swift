@@ -95,12 +95,18 @@ struct PartyView: View {
                         .transition(.opacity)
                 }
 
-                if let notes = model.notes, party.phase == .together {
-                    // Always on screen while notes run (not with the controls that fade): both of you see it.
-                    NotesIndicator(notes: notes, partnerName: model.pairing.controller.partner?.name ?? "Your partner")
-                        .padding(.top, 6)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                if party.phase == .together, model.notes != nil || model.moments != nil {
+                    // Always on screen while notes or Sofa moments run (not with the controls that fade): both of you see them.
+                    HStack(spacing: 8) {
+                        if let notes = model.notes { NotesIndicator(notes: notes, partnerName: partnerName) }
+                        if let moments = model.moments { MomentsIndicator(moments: moments, partnerName: partnerName) }
+                    }
+                    .padding(.top, 6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
+
+                // 1.7: the film helpers and their card (InsightsViews.swift).
+                FilmHelpersOverlay(party: party, playback: playback, chromeVisible: showChrome && !model.nerdStatsShown)
 
                 CursorHider(hidden: !showChrome).frame(width: 0, height: 0)
             }
@@ -522,6 +528,12 @@ struct PartyView: View {
                 if party.phase == .together { withAnimation(.spring(duration: 0.3)) { model.chatShown.toggle() }; poke(); return nil }
                 return event
             case 34: model.nerdStatsShown.toggle(); return nil            // I: stats for nerds
+            case 13:                                                      // W: what did they just say?
+                if film, InsightsSettings.shared.filmHelpers { FilmHelperModel.shared.ask(.lastWords, party: party); return nil }
+                return event
+            case 35:                                                      // P: previously… (up to here)
+                if film, InsightsSettings.shared.filmHelpers { FilmHelperModel.shared.ask(.previously, party: party); return nil }
+                return event
             case 11:                                                      // B: the video bubble
                 if film { withAnimation(.spring(duration: 0.3)) { bubbleVisible.toggle() }; poke(); return nil }
                 return event

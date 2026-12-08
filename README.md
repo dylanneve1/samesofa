@@ -93,6 +93,41 @@ picture.)*
 | ![Reactions, with the festive row](docs/screenshots/winter-reactions.png) | ![The chat in winter](docs/screenshots/winter-chat.png) |
 | ![Settings ▸ Appearance](docs/screenshots/winter-settings.png) | ![The film playing: nothing festive on the picture](docs/screenshots/winter-playing.png) |
 
+### Also in 1.7: on-device AI (Sofa moments, film helpers, the sofa diary)
+
+Everything here runs on your Mac with Apple's own on-device frameworks
+(SoundAnalysis, Speech with on-device recognition required, Foundation Models).
+Nothing goes to a server; where a Mac can't do something on-device, it is hidden.
+
+- **Sofa moments 😂** (Settings ▸ AI on this Mac; off until *both* of you switch
+  it on, like conversation notes; "😂 Sofa moments on" shows on both screens, and
+  either of you can stop it for both). While a film plays, each Mac listens to its
+  own person's microphone (after echo cancelling, never while muted) for laughs
+  with Apple's built-in sound classifier, and counts how long you chat. The two
+  Macs swap only the film positions of the laughs. The report after the film shows
+  the moments **you both laughed** as marks on the film's timeline ("You both
+  laughed at 42:10"), how long the film was paused, and how much of it you spent
+  chatting, added up for the two of you. A laugh of only one of you is never
+  shown, and nothing compares the two of you. No sound is kept.
+- **Sofa diary** (Window ▸ Our Sofa): each film's recap is kept with the evening,
+  with up to four quotes you chose to keep from your conversation notes (only when
+  you both had notes on). Delete one entry there, or everything with *Delete Sofa
+  Diary and Notes…* in Settings.
+- **What did they just say?** (W, or the button over the film): the last 20
+  seconds of dialogue, from the film's subtitles or, without subtitles, from its
+  own sound through on-device speech recognition. **Previously…** (P, offered when
+  you come back to a film part-way): a short, spoiler-free catch-up of the film up
+  to where you are, written by the on-device model from the dialogue *before* that
+  point only. Only on your screen; nothing is kept. Settings ▸ AI on this Mac ▸
+  Film helpers switches them off.
+- **The connection in words**: the report after a call says in two or three
+  sentences how the connection did ("The call dropped twice (at 21:14 and 21:40)
+  and was back within 6 s each time."). It is about the connection, never about
+  the two of you.
+- A partner on an older SameSofa doesn't understand the new messages and drops
+  them; Sofa moments then simply don't start (it needs both), and everything else
+  works as before.
+
 ### New in 1.6
 
 - **Chat** (T, or the 💬 button next to the heart): a small panel at the bottom
@@ -736,6 +771,10 @@ above is unchanged.
   most. *Settings ▸ Films* changes the limit, switches keeping off (films then
   go to a temporary file that is deleted with the session) or removes what is
   kept now.
+- **Conversation notes, Sofa moments and the sofa diary** are kept only on your
+  Mac, with your evenings (`~/Library/Application Support/SameSofa/Stats/stats.json`):
+  text, times and counts, never sound or pictures. *Settings ▸ AI on this Mac ▸
+  Delete Sofa Diary and Notes…* removes all of it at once.
 
 ---
 

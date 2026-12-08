@@ -134,6 +134,19 @@ public final class Party: ObservableObject {
     private var chatChannel: ControlChannel?
     public func sendNotesState(_ state: NotesState) { control?.send(.notesState(state)) }
     public func sendNoteLine(_ text: String, at: Date) { control?.send(.noteLine(text: text, at: at)) }
+    /// Sofa moments (1.7): what the partner said about them (nil: nothing, which counts as no).
+    @Published public private(set) var partnerMoments: NotesState?
+    /// Sofa moments: the partner's laughs (film positions; only sent while both agreed).
+    public let partnerLaughs = PassthroughSubject<LaughMark, Never>()
+    /// Sofa moments: how long the partner has talked during a film so far (film, seconds).
+    public let partnerTalk = PassthroughSubject<(film: String, seconds: Double), Never>()
+    public func sendMomentsState(_ state: NotesState) { control?.send(.momentsState(state)) }
+    public func sendLaugh(_ mark: LaughMark) { control?.send(.laughMark(mark)) }
+    public func sendTalkTally(film: String, seconds: Double) { control?.send(.momentsTally(film: film, talkSeconds: seconds)) }
+
+    /// The film being played, as a file on this Mac that can be read on its own (the film helpers read its
+    /// subtitles or a few seconds of its sound from it): the host's file, or the guest's copy as it arrives.
+    public var localFilmFile: URL? { sender?.url ?? receiver?.cacheURL }
 
     /// Connection and quality readings (the session report; "Stats for nerds").
     public private(set) lazy var monitor = CallMonitor(party: self)
@@ -1120,6 +1133,7 @@ public final class Party: ObservableObject {
 
     private func partnerLeft() {
         partnerNotes = nil
+        partnerMoments = nil
         chat.partnerGone()
         versionNote = nil
         partnerVersion = nil
@@ -1216,6 +1230,15 @@ public final class Party: ObservableObject {
             // Only taken while the partner says notes are on (it says so before any line).
             guard partnerNotes?.on == true, !text.isEmpty else { return }
             partnerNoteLines.send(TranscriptLine(speaker: .partner, text: String(text.prefix(2000)), at: at))
+        case .momentsState(let state):
+            partnerMoments = state
+        case .laughMark(let mark):
+            // Only taken while the partner says Sofa moments are on (it says so before any laugh).
+            guard partnerMoments?.on == true, mark.at.isFinite, mark.at >= 0 else { return }
+            partnerLaughs.send(LaughMark(film: String(mark.film.prefix(300)), at: mark.at))
+        case .momentsTally(let film, let seconds):
+            guard partnerMoments?.on == true, seconds.isFinite, seconds >= 0 else { return }
+            partnerTalk.send((String(film.prefix(300)), min(seconds, 24 * 3600)))
         case .fileInfo(let info):
             guard role == .guest else { return }
             if receiver != nil, info.film == nil || info.film == guestFilm {

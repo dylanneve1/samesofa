@@ -160,11 +160,18 @@ public struct SessionRecord: Codable, Identifiable, Equatable, Sendable {
     public var notes: [SessionNote]
     /// Conversation notes, if both of you switched them on (see ConversationNotes.swift).
     public var conversation: ConversationNotes?
+    /// The sofa diary (1.7): a recap of each film of the evening (see SofaMoments.swift). Empty: none.
+    public var recaps: [FilmRecap]
+    /// When the call dropped and how long it took to come back (1.7; nil: an older record).
+    public var drops: [DropRecord]?
 
     public init(id: UUID = UUID(), start: Date, end: Date, partnerName: String? = nil, films: [FilmWatch] = [],
                 reactionsSent: [String: Int] = [:], reactionsReceived: [String: Int] = [:], reconnects: Int = 0,
-                quality: QualitySummary = QualitySummary(), notes: [SessionNote] = [], conversation: ConversationNotes? = nil) {
+                quality: QualitySummary = QualitySummary(), notes: [SessionNote] = [], conversation: ConversationNotes? = nil,
+                recaps: [FilmRecap] = [], drops: [DropRecord]? = nil) {
         self.conversation = conversation
+        self.recaps = recaps
+        self.drops = drops
         self.id = id
         self.start = start
         self.end = end
@@ -185,8 +192,11 @@ public struct SessionRecord: Codable, Identifiable, Equatable, Sendable {
     public var verdict: SessionVerdict { SessionVerdict.make(self) }
 
     enum CodingKeys: String, CodingKey {
-        case id, start, end, partnerName, films, reactionsSent, reactionsReceived, reconnects, quality, notes, conversation
+        case id, start, end, partnerName, films, reactionsSent, reactionsReceived, reconnects, quality, notes, conversation, recaps, drops
     }
+
+    /// The connection, told in a few sentences (ConnectionStory.swift).
+    public var connectionStory: [String] { ConnectionStory.sentences(self) }
 
     // Every field but the two dates may be missing (an older file) and an unknown note (a newer one) is skipped.
     public init(from decoder: Decoder) throws {
@@ -202,6 +212,26 @@ public struct SessionRecord: Codable, Identifiable, Equatable, Sendable {
         quality = (try? c.decodeIfPresent(QualitySummary.self, forKey: .quality)) ?? QualitySummary()
         notes = ((try? c.decodeIfPresent([String].self, forKey: .notes)) ?? []).compactMap(SessionNote.init(rawValue:))
         conversation = try? c.decodeIfPresent(ConversationNotes.self, forKey: .conversation)
+        recaps = (try? c.decodeIfPresent([FilmRecap].self, forKey: .recaps)) ?? []
+        drops = try? c.decodeIfPresent([DropRecord].self, forKey: .drops)
+    }
+
+    // An evening without recaps is written as before (no empty "recaps" key), so older copies read the file unchanged.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(start, forKey: .start)
+        try c.encode(end, forKey: .end)
+        try c.encodeIfPresent(partnerName, forKey: .partnerName)
+        try c.encode(films, forKey: .films)
+        try c.encode(reactionsSent, forKey: .reactionsSent)
+        try c.encode(reactionsReceived, forKey: .reactionsReceived)
+        try c.encode(reconnects, forKey: .reconnects)
+        try c.encode(quality, forKey: .quality)
+        try c.encode(notes, forKey: .notes)
+        try c.encodeIfPresent(conversation, forKey: .conversation)
+        if !recaps.isEmpty { try c.encode(recaps, forKey: .recaps) }
+        try c.encodeIfPresent(drops, forKey: .drops)
     }
 }
 
@@ -361,6 +391,27 @@ public final class SofaStatsStore {
         for i in sessions.indices { sessions[i].conversation = nil }
         save()
     }
+
+    /// Forgets one evening's sofa diary entry (its film recaps); the rest of the evening stays.
+    public func deleteRecaps(of id: UUID) {
+        guard let i = sessions.firstIndex(where: { $0.id == id }), !sessions[i].recaps.isEmpty else { return }
+        sessions[i].recaps = []
+        save()
+    }
+
+    /// The one button in Settings: every recap, every kept quote and every conversation note goes;
+    /// the plain evenings (times, films, connection) stay.
+    public func deleteAllInsights() {
+        guard sessions.contains(where: { $0.conversation != nil || !$0.recaps.isEmpty }) else { return }
+        for i in sessions.indices {
+            sessions[i].conversation = nil
+            sessions[i].recaps = []
+        }
+        save()
+    }
+
+    /// Anything the AI features kept (recaps or notes)?
+    public var hasInsights: Bool { sessions.contains { $0.conversation != nil || !$0.recaps.isEmpty } }
 
     /// Forgets everything: the file goes too.
     public func clear() {
