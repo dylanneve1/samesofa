@@ -14,6 +14,7 @@ struct Wordmark: View {
             Text("Watch a film together, wherever you are.")
                 .font(.title3)
                 .foregroundStyle(Theme.secondaryText)
+            SeasonalGreeting()
         }
     }
 }
@@ -113,6 +114,7 @@ struct BigChoice: View {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .stroke(primary ? Color.clear : Theme.cardBorder, lineWidth: 1)
             )
+            .snowCap(cornerRadius: 24, height: 10)
             .scaleEffect(hovering ? 1.03 : 1)
             .shadow(color: primary ? Theme.accent.opacity(hovering ? 0.35 : 0.18) : .clear, radius: 24, y: 8)
         }

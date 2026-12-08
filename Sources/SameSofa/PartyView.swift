@@ -34,7 +34,8 @@ struct PartyView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if filmOnScreen { Color.black } else { Theme.background }
+                // Without the film: the seasonal backdrop (snow in winter). With it: black, nothing else.
+                if filmOnScreen { Color.black } else { SeasonalBackdrop(snow: true) }
                 PlayerSurface(player: playback.player, frameRate: playback.frameRate,
                               playing: playback.intendsToPlay && !playback.isHeld, matchFrameRate: settings.matchFrameRate)
                     .opacity(filmOnScreen ? 1 : 0)
@@ -580,6 +581,8 @@ struct VideoBubble: View {
                         }.foregroundStyle(.white.opacity(0.55))
                     )
             }
+            // Winter: a little snow on the bubble's top edge, inside its frame (never over the film).
+            SnowCapLayer(height: max(6, min(10, size.width * 0.026)))
             // Self-view, bottom-right corner of the bubble.
             if party.cameraOn, party.localVideoTrack != nil {
                 RTCVideoSurface(track: party.localVideoTrack, cornerRadius: 10, mirrored: true)
@@ -711,6 +714,7 @@ struct WaitingForPartnerCard: View {
         .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.black.opacity(0.4)))
         .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.ultraThinMaterial))
         .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(Theme.cardBorder))
+        .snowCap(cornerRadius: 30, height: 12)
         .shadow(color: .black.opacity(0.5), radius: 40)
     }
 }

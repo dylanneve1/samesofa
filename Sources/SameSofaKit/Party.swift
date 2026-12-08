@@ -1328,7 +1328,8 @@ public final class Party: ObservableObject {
             partnerCameraOn = camera
             partnerMicOn = mic
         case .reaction(let emoji):
-            guard Self.reactionEmoji.contains(emoji) else { return }
+            // Anything this copy doesn't know (a newer partner's reaction) is ignored.
+            guard Reactions.isKnown(emoji) else { return }
             reactionsReceived += 1
             showReaction(emoji, fromPartner: true)
         case .chatHello:
@@ -1358,8 +1359,10 @@ public final class Party: ObservableObject {
 
     // MARK: Reactions
 
-    /// The reactions that can be sent (anything else from a partner is ignored).
-    public static let reactionEmoji = ["❤️", "😂", "😮", "😢", "👏", "🍿"]
+    /// The reactions offered all year (anything unknown from a partner is ignored).
+    public static let reactionEmoji = Reactions.standard
+    /// The festive ones (1.7): offered while the seasonal theme is on, always accepted.
+    public static let festiveReactionEmoji = Reactions.festive
 
     /// A reaction on screen: floats up over the film and the call for a moment, on both Macs.
     public struct Reaction: Identifiable, Equatable {
@@ -1376,7 +1379,7 @@ public final class Party: ObservableObject {
     /// Sends a reaction to the partner and shows it here too. A burst is
     /// capped (at most 8 in two seconds) so it stays a gesture, not a flood.
     public func sendReaction(_ emoji: String) {
-        guard Self.reactionEmoji.contains(emoji), phase == .together else { return }
+        guard Reactions.isKnown(emoji), phase == .together else { return }
         let now = Date()
         recentSends = recentSends.filter { now.timeIntervalSince($0) < 2 }
         guard recentSends.count < 8 else { return }

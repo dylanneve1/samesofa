@@ -83,6 +83,7 @@ struct ChatPanel: View {
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(red: 0.10, green: 0.09, blue: 0.11).opacity(0.94)))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
             .stroke(dropTargeted ? Theme.accent : Color.white.opacity(0.1), lineWidth: dropTargeted ? 2 : 1))
+        .snowCap(cornerRadius: 18, height: 6)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: .black.opacity(0.45), radius: 24, y: 8)
         .onDrop(of: [.gif, .fileURL, .url], isTargeted: $dropTargeted) { providers in

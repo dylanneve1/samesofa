@@ -19,7 +19,8 @@ struct HangoutView: View {
 
     var body: some View {
         ZStack {
-            Theme.background
+            // In winter the window's backdrop (with its snow) shows through.
+            if !Theme.festive { Theme.background }
             VStack(spacing: 16) {
                 HangoutStage(party: party)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -37,6 +38,7 @@ struct HangoutStage: View {
 
     var body: some View {
         partner
+            .snowCap(cornerRadius: 26, height: 12)
             .overlay {
                 // You, small in a corner of your partner's picture: drag it to another
                 // corner, pull its inner corner or edges to resize it.

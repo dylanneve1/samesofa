@@ -1,3 +1,26 @@
+# WIP notes: christmas-theme (1.7.0, 2026-12-08)
+
+Branch `christmas-theme` from main @ 8f76a51. A seasonal (winter/Christmas) theme around the film.
+Built and tested on the mac-mini only; **not installed anywhere**. PR opened, not merged.
+
+- `SameSofaCore/Seasonal.swift`: the setting (`SeasonalThemeSetting`: automatic / alwaysOn / off, stored by
+  name in UserDefaults `seasonalTheme`), the date rule (1 Dec to 6 Jan inclusive, local calendar), the
+  greeting line, and `Reactions` (the six standard ones plus 🎄 ⛄ 🎁 ❄️; festive ones offered only with the
+  theme on, always accepted). Wire format unchanged: `reaction(emoji:)`; 1.4 to 1.6 drop unknown emoji.
+- `SameSofa/SeasonalViews.swift`: `Seasonal` (@Observable singleton; `Theme.accent` and `Theme.festive`
+  read it, so views follow a change without any plumbing; refreshes on NSCalendarDayChanged), the
+  backdrop, snow (CAEmitterLayer plus a one-off set of falling CALayers so the screen doesn't start empty;
+  paused through the host layer's speed when the window is occluded; `StillSnow` with Reduce Motion),
+  fairy lights (Canvas, static), snow caps (`.snowCap`, clipped inside the shape), the greeting.
+- Launch options for scripted runs: `--seasonal on|off|auto` (never stored), `--keep-snowing` (ignore
+  occlusion: the mini's screen is locked, which pauses the snow), `--show settings-appearance`, script
+  action `say=<text>` (chat).
+- Tests: `SeasonalTests.swift` (date rule, settings, greetings, reaction compatibility);
+  `--call-test` checks a festive reaction arrives. Checked by hand: the 1.6.1 release as guest gets
+  🎄 ⛄ 🎁 ❄️ from 1.7, ignores them, keeps going and shows a heart sent after them.
+
+---
+
 # WIP notes: features-1.6 (2026-12-03)
 
 Branch `features-1.6` from `stats-1.5` @ 05fb412 (1.5.3). Chat, GIFs, Sofa sparkles. Built and tested
