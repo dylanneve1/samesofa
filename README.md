@@ -107,6 +107,8 @@ pauses or changes the film or the call.
   partner: the echo canceller only knows the film and the partner's voice, not
   these. That is why they are short and quiet.
 
+![Settings ▸ Sounds](docs/screenshots/settings-sounds.png)
+
 ### New in 1.7.1
 
 The winter look, more of it (still only around the film, still each person's own):
