@@ -143,7 +143,6 @@ struct PartyView: View {
         .onChange(of: party.phase) { _, phase in
             if case .ended(let message) = phase { model.handleEnded(message) }
         }
-        .modifier(FestiveJoinChime(phase: party.phase))
         .onChange(of: party.sharedFilm != nil) { _, has in
             if has { hadFilm = true }
             // A new film (or none): the controls are there again.

@@ -1343,50 +1343,9 @@ enum FestiveDockIcon {
 
 // MARK: Sounds
 
-/// The festive sounds (1.7.1): short and soft, made in code (FestiveSound in
-/// Core), played with NSSound on the default output, apart from the call's
-/// audio engine, the echo canceller and the film's sound. Each Mac plays its own
-/// from the reaction it shows; nothing is sent. Never while the theme or the
-/// switch is off, the system's "Play user interface sound effects" is off, or
-/// the output is muted.
+/// The festive sounds (1.7.1) are played by InterfaceSounds with the
+/// Classic ones; what is left here is shared by both: the system's checks.
 @MainActor enum FestiveSounds {
-    private static var cache: [FestiveSound: NSSound] = [:]
-    /// Louder than this they would compete with the film; NSSound doesn't duck or pause anything.
-    static let volume: Float = 0.55
-
-    static var allowed: Bool {
-        FestiveSoundPolicy.shouldPlay(themeOn: Theme.festive, soundsSwitch: Seasonal.shared.soundsOn,
-                                      systemUISounds: systemUISoundsOn, outputMuted: outputMuted)
-    }
-
-    static func play(_ sound: FestiveSound) {
-        let ok = allowed
-        #if DEBUG
-        if LaunchOptions.shared.logSounds {
-            let line = "[samesofa] festive sound \(sound.rawValue): " + (ok ? "plays" : "not played (theme \(Theme.festive), switch \(Seasonal.shared.soundsOn), "
-                + "system UI sounds \(systemUISoundsOn), output muted \(outputMuted))")
-            FileHandle.standardError.write(Data((line + "\n").utf8))
-        }
-        #endif
-        guard ok else { return }
-        let player: NSSound
-        if let cached = cache[sound] {
-            player = cached
-            player.stop()
-        } else {
-            guard let made = NSSound(data: sound.wav()) else { return }
-            made.volume = volume
-            cache[sound] = made
-            player = made
-        }
-        player.play()
-    }
-
-    static func reaction(_ emoji: String) {
-        guard let sound = FestiveSoundPolicy.sound(forReaction: emoji) else { return }
-        play(sound)
-    }
-
     /// The system's Sound settings ▸ "Play user interface sound effects" (on when never set).
     static var systemUISoundsOn: Bool {
         let defaults = UserDefaults(suiteName: "com.apple.systemsound")
@@ -1407,17 +1366,6 @@ enum FestiveDockIcon {
         guard AudioObjectHasProperty(device, &address),
               AudioObjectGetPropertyData(device, &address, 0, nil, &size, &muted) == noErr else { return false }
         return muted != 0
-    }
-
-    /// Once a day, the first time the lobby shows.
-    static func welcomeIfDue() {
-        guard Theme.festive, Seasonal.shared.soundsOn else { return }
-        let last = UserDefaults.standard.string(forKey: Seasonal.welcomeKey)
-        let now = Seasonal.now
-        guard FestiveSoundPolicy.welcomeDue(lastPlayed: last, now: now) else { return }
-        // Only a welcome actually heard counts; scripted runs never mark the person's own day as done.
-        if allowed, LaunchOptions.shared.seasonal == nil { UserDefaults.standard.set(FestiveSoundPolicy.dayKey(now), forKey: Seasonal.welcomeKey) }
-        play(.welcome)
     }
 }
 
@@ -1449,18 +1397,5 @@ struct SnowOnButton: View {
             .offset(y: -2)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-    }
-}
-
-/// A quiet chime when the partner arrives while you wait (theme and sounds on).
-struct FestiveJoinChime: ViewModifier {
-    let phase: Party.Phase
-
-    func body(content: Content) -> some View {
-        content.onChange(of: phase) { old, new in
-            if case .waitingForPartner = old, new == .connecting || new == .together {
-                FestiveSounds.play(.partnerJoined)
-            }
-        }
     }
 }

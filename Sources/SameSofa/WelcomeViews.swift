@@ -65,7 +65,7 @@ struct WelcomeView: View {
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .onAppear { FestiveSounds.welcomeIfDue() }
+        .onAppear { InterfaceSounds.lobbyAppeared() }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -311,7 +311,7 @@ struct CodeKeyCatcher: NSViewRepresentable {
             default:
                 guard let typed = event.characters else { return super.keyDown(with: event) }
                 let next = RoomCode.sanitizeTyping(current + typed)
-                if next != current { current = next; onChange?(current) } else { NSSound.beep() }
+                if next != current { current = next; onChange?(current) } else { InterfaceSounds.refused() }
             }
             NSAccessibility.post(element: self, notification: .valueChanged)
         }

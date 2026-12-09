@@ -60,6 +60,53 @@ sync, with the call in a little floating bubble over the film.
 *(Screenshots use a generated test film and a generated stand-in camera
 picture.)*
 
+### Interface sounds: Classic
+
+SameSofa has a small voice of its own: short beeps, boings, clicks and chimes in
+the spirit of a 1980s Mac. **Settings ▸ Sounds**: *Interface sounds* Off or
+Classic (Classic unless turned off), a *Volume* of Quiet or Normal, and a
+*Listen* button.
+
+| Sound | When | How it's made | Length, peak |
+|---|---|---|---|
+| hello | the app opens | a tiny pulse-wave blip, then G4, D5, A5 and B5 rolled 75 ms apart in triangle waves with a slow vibrato, a quiet square under the first note | 1.3 s, -23 dBFS |
+| knock | your partner joins the room | two 25 % pulse-wave blips up a major sixth (E5, C♯6), each starting a touch sharp | 0.34 s, -21 dBFS |
+| bye | your partner leaves | two triangle notes down a fifth (A5, D5) | 0.40 s, -23 dBFS |
+| link | the call connects | a two-operator FM tone sliding up from 330 to 990 Hz, then a sine ting at E6 | 0.32 s, -21 dBFS |
+| reel | a film is loaded | three 12.5 % pulse ticks at 1.76 kHz with a breath of noise, then a triangle ping at D6 | 0.46 s, -22 dBFS |
+| play | play | a 25 ms square chirp rising from 900 Hz | 0.06 s, -26 dBFS |
+| pause | pause | two square clicks with a noise edge, 700 then 520 Hz | 0.09 s, -26 dBFS |
+| tick | a seek or skip while paused | a 15 ms square click at 2 kHz | 0.035 s, -28 dBFS |
+| send | you send a message | a sine sliding up from 520 to 1560 Hz | 0.14 s, -21 dBFS |
+| receive | a message arrives | two triangle notes down a fourth (E6, B5) with a little square edge | 0.30 s, -21 dBFS |
+| boing | a reaction, sent or received | a low triangle (about 250 Hz) whose pitch springs down and wobbles at 15 Hz | 0.42 s, -21 dBFS |
+| fin | the film reaches its end | A4, D5, then F♯5 and A5 together, triangle waves, a pulse-wave D4 under them | 0.78 s, -22 dBFS |
+| nope | can't do that | two buzzy square notes falling a tritone (G3, C♯3) | 0.27 s, -25 dBFS |
+| drop | the connection drops | a triangle stepping down an octave in eight steps | 0.50 s, -23 dBFS |
+| back | the connection is back | a triangle stepping up an octave in five steps, then a small ping | 0.46 s, -22 dBFS |
+
+All made in code (`ClassicSound` in Core): drawn at 22,050 Hz, rounded to 8
+bits, doubled to 44,100 Hz and set to a low peak level. None is a recording,
+and none copies or imitates the sounds or start-up chime of any computer. They
+are played with `NSSound` at half volume on the default output, apart from the
+call's audio engine, the echo canceller and the film's sound; nothing ducks,
+pauses or changes the film or the call.
+
+- **With the festive sounds**: while the Christmas theme is on and *Festive
+  sounds* is on, the festive set takes over the welcome (once a day, instead of
+  hello), your partner arriving (instead of knock) and the six festive
+  reactions; everything else stays Classic. *Off* means no sounds at all,
+  festive ones included.
+- **During a film** only a reaction, a message from your partner, a pause click
+  and the connection dropping or coming back make a sound, at half the volume.
+  Play, seeking, sending a message and everything else are silent. Nothing loops.
+- **Never** when the Mac is muted or *Play user interface sound effects* is off.
+- **Nothing is sent**: each Mac plays its own sounds from what it already knows
+  (the partner's play or pause, a message, a reaction).
+- **On speakers** a sound can reach the microphone and be heard faintly by your
+  partner: the echo canceller only knows the film and the partner's voice, not
+  these. That is why they are short and quiet.
+
 ### New in 1.7.1
 
 The winter look, more of it (still only around the film, still each person's own):
@@ -88,8 +135,8 @@ The winter look, more of it (still only around the film, still each person's own
   the snowman wobbles, and two new ones: a **bell** that swings and rings and a
   **hot chocolate** that steams. SameSofa 1.7.0 shows the first four (without
   the flourishes) and 1.6 none; both simply ignore the ones they don't know.
-- **Festive sounds** (Settings ▸ Appearance ▸ Festive sounds, on unless turned
-  off, only while the theme is on): a short, soft sound with each festive
+- **Festive sounds** (Settings ▸ Sounds ▸ Festive sounds, on unless turned
+  off, only while the theme is on and the interface sounds aren't Off): a short, soft sound with each festive
   reaction, sent or received (sparkle, pop, chime, snow crunch, sleigh bells,
   spoon clink), a quiet two-note chime when your partner arrives while you wait,
   and a short welcome the first time the app opens each day. All made in code
@@ -1102,6 +1149,10 @@ scripts/                  build.sh, fetch-webrtc.sh, build-apm.sh, build-ffmpeg.
 
 ## Known limits and what hasn't been tested
 
+- **Interface sounds and the microphone**: on speakers, an interface sound can
+  reach the microphone and be heard faintly by the partner, because the echo
+  canceller has no copy of it. They are kept short and quiet; with headphones
+  nothing reaches the partner.
 - Tested on one Mac over loopback only: real NAT traversal between two homes in
   different countries, slow or lossy uplinks, and long (2-hour, multi-GB) films
   have not been exercised end to end. The throttled test simulates a slow
