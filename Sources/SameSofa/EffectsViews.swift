@@ -228,7 +228,12 @@ struct ReactionsOverlay: View {
         GeometryReader { geo in
             ZStack {
                 ForEach(party.reactions) { reaction in
-                    FloatingReaction(reaction: reaction, container: geo.size)
+                    if let kind = ReactionFlourish(emoji: reaction.emoji) {
+                        // 1.7.1: the festive ones each do something of their own on the way.
+                        FestiveFloatingReaction(reaction: reaction, kind: kind, container: geo.size)
+                    } else {
+                        FloatingReaction(reaction: reaction, container: geo.size)
+                    }
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)

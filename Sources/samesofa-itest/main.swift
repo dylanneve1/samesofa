@@ -52,6 +52,34 @@ if let list = args["audio-measure"] {
     FilmPathMeasure.run(files: list.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, referenceFFmpeg: args["reference-ffmpeg"],
                         seconds: Double(args["seconds"] ?? "5") ?? 5)
 }
+if let dir = args["write-festive-sounds"] {
+    // The festive sounds (1.7.1) as .wav files, to listen to before installing.
+    let folder = URL(fileURLWithPath: dir)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for sound in FestiveSound.allCases {
+        let s = sound.samples()
+        let rms = sqrt(s.reduce(0) { $0 + Double($1) * Double($1) } / Double(s.count))
+        try? sound.wav().write(to: folder.appendingPathComponent("\(sound.rawValue).wav"))
+        print(String(format: "%@ %.2f s, peak %.1f dBFS, rms %.1f dBFS", sound.rawValue, sound.duration, sound.peakDBFS, 20 * log10(rms)))
+    }
+    exit(0)
+}
+
+if let dir = args["write-interface-sounds"] {
+    // The Classic interface sounds as .wav files, to listen to before installing.
+    let folder = URL(fileURLWithPath: dir)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for (i, sound) in ClassicSound.allCases.enumerated() {
+        let s = sound.samples()
+        let peak = Double(s.map(abs).max() ?? 0)
+        let rms = sqrt(s.reduce(0) { $0 + Double($1) * Double($1) } / Double(s.count))
+        let name = String(format: "%02d-%@.wav", i + 1, sound.rawValue)
+        try? sound.wav().write(to: folder.appendingPathComponent(name))
+        print(String(format: "%@\t%.3f s\tpeak %.1f dBFS\trms %.1f dBFS\t%@", name, sound.duration, 20 * log10(peak), 20 * log10(rms), sound.purpose))
+    }
+    exit(0)
+}
+
 if let list = args["echo-sim"] {
     let files = list.split(separator: ",").map { URL(fileURLWithPath: String($0)) }
     guard files.count == 2 else { print("usage: --echo-sim film.wav,talker.wav [--dump directory]"); exit(2) }

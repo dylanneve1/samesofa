@@ -35,7 +35,7 @@ struct PartyView: View {
         GeometryReader { geo in
             ZStack {
                 // Without the film: the seasonal backdrop (snow in winter). With it: black, nothing else.
-                if filmOnScreen { Color.black } else { SeasonalBackdrop(snow: true) }
+                if filmOnScreen { Color.black } else { SeasonalBackdrop(kind: together ? .call : .waiting) }
                 PlayerSurface(player: playback.player, frameRate: playback.frameRate,
                               playing: playback.intendsToPlay && !playback.isHeld, matchFrameRate: settings.matchFrameRate)
                     .opacity(filmOnScreen ? 1 : 0)
@@ -726,7 +726,7 @@ struct WaitingForPartnerCard: View {
         .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.black.opacity(0.4)))
         .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.ultraThinMaterial))
         .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(Theme.cardBorder))
-        .snowCap(cornerRadius: 30, height: 12)
+        .snowOnTop(cornerRadius: 30, depth: 22, seed: 1.3, lights: true)
         .shadow(color: .black.opacity(0.5), radius: 40)
     }
 }

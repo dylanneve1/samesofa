@@ -117,6 +117,9 @@ extension RoomSuite {
         // 1.7: a festive one arrives and shows, whatever the receiver's seasonal theme (the Party has none).
         guest.sendReaction("🎄")
         check("guest's festive tree arrives", wait(3) { host.reactionsReceived == 2 } && host.reactions.contains { $0.fromPartner && $0.emoji == "🎄" })
+        // 1.7.1: the bell, new in this version, arrives too (1.7.0 and older drop it).
+        guest.sendReaction("🔔")
+        check("guest's festive bell arrives", wait(3) { host.reactionsReceived == 3 } && host.reactions.contains { $0.fromPartner && $0.emoji == "🔔" })
         for _ in 0..<20 { host.sendReaction("👏") }
         spin(2)
         check("a burst is capped", guest.reactionsReceived <= 1 + 8 && guest.reactionsReceived >= 1 + 7, "\(guest.reactionsReceived - 1) of 20 arrived")

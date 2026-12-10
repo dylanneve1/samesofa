@@ -63,6 +63,8 @@ struct SettingsView: View {
 
             SeasonalSettingsSection().id("appearance")
 
+            SoundSettingsSection().id("sounds")
+
             Section {
                 Picker("Keep films to resume them", selection: $settings.keepFilmsGB) {
                     Text("Off").tag(0.0)
@@ -122,6 +124,9 @@ struct SettingsView: View {
             }
             if LaunchOptions.shared.show == "settings-appearance" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("appearance", anchor: .top) }
+            }
+            if LaunchOptions.shared.show == "settings-sounds" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("sounds", anchor: .top) }
             }
             if LaunchOptions.shared.show == "settings-ai" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("ai", anchor: .top) }
@@ -334,7 +339,7 @@ struct SeasonalSettingsSection: View {
             }
             .pickerStyle(.segmented)
             .help("Automatic: from 1 December to 6 January")
-            Text("A winter look for the screens around the film: gentle snow, fairy lights, a little snow on the call's edges, a gold accent and festive reactions. Automatic has it on from 1 December to 6 January. Nothing is drawn over the film, there are no sounds, and snow stops while the window can't be seen (with Reduce Motion it stands still). This setting is only for this Mac: your partner's SameSofa follows their own, and they see your festive reactions either way.")
+            Text("On the screens without a film: falling snow, a night sky with a little lit tree, twinkling fairy lights, snow on the cards and around your partner's picture, a Christmas countdown, and snow on the Dock icon. Gold instead of orange for buttons and highlights, and six festive reactions that do something of their own (R). Automatic: on from 1 December to 6 January. Nothing is ever drawn over a playing film except a reaction someone sends. Snow and lights stop while the window can't be seen, and stand still with Reduce Motion. Only for this Mac: your partner's SameSofa follows its own setting. They see your festive reactions if they have SameSofa 1.7 or later (the bell and the hot chocolate need 1.7.1). Its sounds are under Sounds.")
                 .font(.caption).foregroundStyle(.secondary)
         } header: { Text("Appearance") }
     }
