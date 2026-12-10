@@ -63,6 +63,8 @@ struct SettingsView: View {
 
             SeasonalSettingsSection().id("appearance")
 
+            SoundSettingsSection().id("sounds")
+
             Section {
                 Picker("Keep films to resume them", selection: $settings.keepFilmsGB) {
                     Text("Off").tag(0.0)
@@ -122,6 +124,9 @@ struct SettingsView: View {
             }
             if LaunchOptions.shared.show == "settings-appearance" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("appearance", anchor: .top) }
+            }
+            if LaunchOptions.shared.show == "settings-sounds" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("sounds", anchor: .top) }
             }
             if LaunchOptions.shared.show == "settings-ai" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scroller.scrollTo("ai", anchor: .top) }
@@ -334,11 +339,7 @@ struct SeasonalSettingsSection: View {
             }
             .pickerStyle(.segmented)
             .help("Automatic: from 1 December to 6 January")
-            Text("On the screens without a film: falling snow, a night sky with a little lit tree, twinkling fairy lights, snow on the cards and around your partner's picture, a Christmas countdown, and snow on the Dock icon. Gold instead of orange for buttons and highlights, and six festive reactions that do something of their own (R). Automatic: on from 1 December to 6 January. Nothing is ever drawn over a playing film except a reaction someone sends. Snow and lights stop while the window can't be seen, and stand still with Reduce Motion. Only for this Mac: your partner's SameSofa follows its own setting. They see your festive reactions if they have SameSofa 1.7 or later (the bell and the hot chocolate need 1.7.1).")
-                .font(.caption).foregroundStyle(.secondary)
-            Toggle("Festive sounds", isOn: $seasonal.soundsOn)
-                .disabled(!seasonal.isOn)
-            Text("Small, soft sounds while the theme is on: a jingle, chime, sparkle, pop, crunch or clink with each festive reaction (sent or received), a quiet chime when your partner arrives while you wait, and a short welcome the first time the app opens each day. Never anything during a film except a reaction's sound, quieter than the film. None when the Mac is muted or \"Play user interface sound effects\" is off in the system's Sound settings. Only on this Mac; nothing is sent.")
+            Text("On the screens without a film: falling snow, a night sky with a little lit tree, twinkling fairy lights, snow on the cards and around your partner's picture, a Christmas countdown, and snow on the Dock icon. Gold instead of orange for buttons and highlights, and six festive reactions that do something of their own (R). Automatic: on from 1 December to 6 January. Nothing is ever drawn over a playing film except a reaction someone sends. Snow and lights stop while the window can't be seen, and stand still with Reduce Motion. Only for this Mac: your partner's SameSofa follows its own setting. They see your festive reactions if they have SameSofa 1.7 or later (the bell and the hot chocolate need 1.7.1). Its sounds are under Sounds.")
                 .font(.caption).foregroundStyle(.secondary)
         } header: { Text("Appearance") }
     }

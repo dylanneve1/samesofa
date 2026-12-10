@@ -147,12 +147,15 @@ struct LaunchOptions {
     var keepSnowing = false
     /// Scripted runs: the festive sounds "on" or "off", without touching the person's own setting.
     var festiveSounds: Bool?
+    /// Scripted runs: the interface sounds "off" or "classic" and their volume, without touching the person's own setting.
+    var sounds: InterfaceSoundSet?
+    var soundLevel: InterfaceSoundLevel?
     #if DEBUG
     /// Screenshots: the theme believes it is this day ("2026-12-25").
     var today: Date?
     /// Screenshots: festive reactions stand still this many seconds into their flight.
     var freezeReactions: Double?
-    /// Tests: print each festive sound as it is asked for.
+    /// Tests: print each interface sound as it is asked for, and whether it plays.
     var logSounds = false
     /// Renders the winter Dock icon from an .icns to a PNG, then quits: "base.icns,out.png"; or, with one path,
     /// saves the icon the running app has set for its Dock tile there.
@@ -186,6 +189,8 @@ struct LaunchOptions {
             case "--notes": notes = true
             case "--keep-snowing": keepSnowing = true
             case "--festive-sounds": festiveSounds = args.popFirst() != "off"
+            case "--sounds": sounds = args.popFirst().flatMap(InterfaceSoundSet.init(rawValue:))
+            case "--sound-level": soundLevel = args.popFirst().flatMap(InterfaceSoundLevel.init(rawValue:))
             #if DEBUG
             case "--today":
                 let f = DateFormatter()
@@ -244,6 +249,8 @@ final class AppModel: ObservableObject {
         didSet { updateStayAwake() }
     }
     @Published var party: Party?
+    /// The interface sounds for the current room.
+    private var soundWatcher: PartySoundWatcher?
     @Published var notice: String?
 
     // While a room is open, keep the Mac (and its display) from idle-sleeping, so
@@ -509,6 +516,7 @@ final class AppModel: ObservableObject {
 
     private func attach(_ party: Party) {
         self.party = party
+        soundWatcher = PartySoundWatcher(party: party)
         screen = .party
         stats.lastReport = nil
         startNotes(party)
@@ -637,6 +645,7 @@ final class AppModel: ObservableObject {
     }
 
     func leaveParty() {
+        soundWatcher = nil
         endRecording()
         party?.leave()
         party = nil
@@ -649,6 +658,7 @@ final class AppModel: ObservableObject {
     func handleEnded(_ message: String) {
         // A guest whose code didn't work goes straight back to typing it.
         let retryJoin = party?.role == .guest && !(party?.wasTogether ?? false) && !message.isEmpty
+        soundWatcher = nil
         endRecording()
         party?.leave()
         party = nil
@@ -696,7 +706,7 @@ final class AppModel: ObservableObject {
                         self.settings.videoEffects.customImagePath = stored
                         self.settings.videoEffects.background = .custom
                     } else {
-                        NSSound.beep()   // not a picture this Mac can read
+                        InterfaceSounds.refused()   // not a picture this Mac can read
                     }
                 }
             }

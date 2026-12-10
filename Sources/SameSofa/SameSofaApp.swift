@@ -226,7 +226,7 @@ struct LaunchWindowOpener: ViewModifier {
             case "acknowledgements": openWindow(id: "acknowledgements")
             case "shortcuts": openWindow(id: "shortcuts")
             case "sofa", "sofa-bottom", "sofa-diary": openWindow(id: "sofa")
-            case "settings", "settings-sofa", "settings-appearance", "settings-ai": openSettings()
+            case "settings", "settings-sofa", "settings-appearance", "settings-sounds", "settings-ai": openSettings()
             default: break
             }
         }

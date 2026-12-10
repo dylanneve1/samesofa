@@ -240,8 +240,6 @@ struct ReactionsOverlay: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        // A festive one plays its little sound here, sent or received (only with the theme and its sounds on).
-        .onReceive(party.reactionEvents) { event in FestiveSounds.reaction(event.emoji) }
     }
 }
 
